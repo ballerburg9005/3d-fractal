@@ -1,5 +1,5 @@
-import {makeField} from './fractals.js';
-import {sampleField,extractSurface,polishSurface,calculateNormals} from './mesher.js';
+import {makeField} from './fractals.js?v=2';
+import {sampleField,extractSurface,polishSurface,calculateNormals} from './mesher.js?v=2';
 let cachedGrid=null, cachedKey='';
 self.onmessage=({data})=>{
   const {options,mesh,request}=data, start=performance.now();

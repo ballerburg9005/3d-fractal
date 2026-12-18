@@ -1,4 +1,4 @@
-import {meshEdges} from './mesher.js';
+import {meshEdges} from './mesher.js?v=2';
 const vertex=`#version 300 es
 precision highp float;
 layout(location=0) in vec3 position;

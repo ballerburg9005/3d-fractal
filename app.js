@@ -1,6 +1,6 @@
-import {presets,getPreset,defaultOptions} from './fractals.js';
-import {Viewer} from './viewer.js';
-import {toGLB,toOBJ,toSTL,toPLY,download} from './exporters.js';
+import {presets,getPreset,defaultOptions} from './fractals.js?v=2';
+import {Viewer} from './viewer.js?v=2';
+import {toGLB,toOBJ,toSTL,toPLY,download} from './exporters.js?v=2';
 const $=id=>document.getElementById(id), all=s=>Array.from(document.querySelectorAll(s));
 const fmt=new Intl.NumberFormat();
 const keys=['iterations','power','detail','resolution','bounds','refine','iso','polish'];
@@ -53,7 +53,7 @@ function setMode(next){
   updateButtons();
 }
 function createWorker(){
-  worker=new Worker(new URL('./worker.js',import.meta.url),{type:'module'});
+  worker=new Worker(new URL('./worker.js?v=2',import.meta.url),{type:'module'});
   worker.onmessage=({data})=>{
     if(data.request!==request)return;
     if(data.type==='progress'){
