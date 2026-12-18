@@ -1,0 +1,142 @@
+// Symmetric marching-cube face contours. Only the 12 *axis-aligned* cube
+// edges are sampled; no preferred body/face diagonal. Ambiguous faces use
+// the same bilinear asymptotic decider on both adjacent cells. Face contour
+// loops are triangulated with a local centroid fan, avoiding a directional
+// diagonal and keeping shared boundary edges consistent. This is a
+// face-consistent polygonizer, not the full MC33 interior ambiguity solver.
+import {calculateNormals} from './mesher.js?v=3';
+const EDGES=[[0,1],[2,3],[4,5],[6,7],[0,2],[1,3],[4,6],[5,7],[0,4],[1,5],[2,6],[3,7]];
+// CCW from outside; each pair is [corners, edge numbers].
+const FACES=[
+ [[0,4,6,2],[8,6,10,4]], [[1,3,7,5],[5,11,7,9]],
+ [[0,1,5,4],[0,9,2,8]], [[2,6,7,3],[10,3,11,1]],
+ [[0,2,3,1],[4,1,5,0]], [[4,5,7,6],[2,7,3,6]]
+];
+class Buffer {
+  constructor(type,capacity=65536){this.type=type;this.data=new type(capacity);this.length=0;}
+  push(...v){if(this.length+v.length>50_000_000)throw Error("Geometry exceeds the browser safety budget. Reduce grid resolution or fractal depth.");if(this.length+v.length>this.data.length){const a=new this.type(Math.max(this.data.length*2,this.length+v.length));a.set(this.data);this.data=a;}this.data.set(v,this.length);this.length+=v.length;}
+  // avoid retaining exponential capacity on long precomputed sequences
+  done(){return this.data.slice(0,this.length);}
+}
+
+// Three planes of scalar samples are enough for arbitrary grid size. No
+// gigantic N^3 allocation. Sparse exterior skips are optional, and only
+// used when an estimated distance well beyond a block's enclosing radius.
+export function contourCubes(field,o,{mesh=true,orbit=null}={},progress=()=>{}){
+  const N=Math.round(o.resolution),n=N+1,extent=o.bounds,h=2*extent/N,nn=n*n;
+  if(N<8||N>512||!Number.isFinite(h)||h<=0)throw Error('Grid resolution must be 8–512, with positive bounds.');
+  const iso=o.fieldMode==='escape'?0:(o.iso??0)*h;
+  const signed=(x,y,z)=>{const v=field(x,y,z)-iso;return (Number.isFinite(v)?v:1e3)+h*1e-7;};
+  const position=new Buffer(Float32Array),raw=new Buffer(Float32Array),indices=new Buffer(Uint32Array);
+  // Surface crossings and centers have separate point-cloud indexing.
+  const rawMap=new Buffer(Uint32Array),countsN=Math.ceil(N/4)+1,counts=new Uint32Array(countsN**3);
+  let actualSamples=0,boundaryInside=0,interior=0,active=0;
+  const block=8,blocks=Math.ceil(n/block);
+  let skips=null;
+  if(o.adaptive&&o.fieldMode!=='escape'){
+    skips=new Uint8Array(blocks**3);
+    // A skipped block needs a wide safety margin. The DE is heuristic, so
+    // users can turn this optimization off for exhaustive sampling.
+    for(let bz=0;bz<blocks;bz++)for(let by=0;by<blocks;by++)for(let bx=0;bx<blocks;bx++){
+      const x0=bx*block,x1=Math.min(N,x0+block-1),y0=by*block,y1=Math.min(N,y0+block-1),z0=bz*block,z1=Math.min(N,z0+block-1);
+      const cx=(x0+x1)*.5*h-extent,cy=(y0+y1)*.5*h-extent,cz=(z0+z1)*.5*h-extent;
+      const radius=Math.hypot(x1-x0,y1-y0,z1-z0)*h*.5;
+      const v=signed(cx,cy,cz);actualSamples++;
+      if(v>3*radius+2*h)skips[bx+blocks*(by+blocks*bz)]=1;
+    }
+  }
+  function plane(z,a){
+    const pz=z*h-extent,bz=Math.floor(z/block);
+    for(let y=0;y<n;y++){
+      const py=y*h-extent,by=Math.floor(y/block);
+      for(let x=0;x<n;x++){
+        const index=x+y*n;
+        if(skips?.[Math.floor(x/block)+blocks*(by+blocks*bz)]){a[index]=h*block;continue;}
+        const v=signed(x*h-extent,py,pz);a[index]=v;actualSamples++;
+        if(v<0){interior++;if(!x||!y||!z||x===N||y===N||z===N)boundaryInside++;}
+      }
+    }
+  }
+  let a=new Float32Array(nn),b=new Float32Array(nn);
+  plane(0,a);
+  // Each slab needs just horizontal edge IDs on its lower/upper planes and
+  // vertical edges connecting them. A plane's upper cache becomes the next
+  // slab's lower cache.
+  let low=new Int32Array(2*nn),high=new Int32Array(2*nn),vertical=new Int32Array(nn);low.fill(-1);
+  const v=new Float64Array(8),crossings=new Int32Array(12),next=new Int8Array(12),loop=new Int32Array(12);
+  let x=0,y=0,z=0;
+  const coord=(corner,axis)=>((axis===0?x:axis===1?y:z)+((corner>>axis)&1))*h-extent;
+  function crossing(e){
+    const [i,j]=EDGES[e],axis=e<4?0:e<8?1:2;
+    const gx=x+(i&1),gy=y+((i>>1)&1),gz=z+(i>>2);
+    const key=gx+gy*n, cache=axis===2?vertical:gz===z?low:high,ci=axis===2?key:2*key+axis;
+    let idx=cache[ci];if(idx!==-1)return idx;
+    let t=v[i]/(v[i]-v[j]),lo=0,hi=1,bestT=t,bestError=Infinity;
+    const px=coord(i,0),py=coord(i,1),pz=coord(i,2),dx=axis===0?h:0,dy=axis===1?h:0,dz=axis===2?h:0;
+    // Safeguarded interpolation, with true field re-evaluation. Unlike the
+    // old method, none of these evaluations are on diagonal voxel edges.
+    for(let k=0;k<(o.refine??0);k++){
+      t=Math.max(lo+.1*(hi-lo),Math.min(hi-.1*(hi-lo),t));
+      const val=signed(px+t*dx,py+t*dy,pz+t*dz);actualSamples++;
+      if(Math.abs(val)<bestError){bestError=Math.abs(val);bestT=t;}
+      if((val<0)===(v[i]<0))lo=t;else hi=t;
+      t=(lo+hi)*.5;
+    }
+    if(o.refine>0&&o.fieldMode!=='escape')t=bestT;
+    t=Math.max(.00001,Math.min(.99999,t));
+    idx=position.length/3;position.push(px+t*dx,py+t*dy,pz+t*dz);
+    raw.push(px+t*dx,py+t*dy,pz+t*dz);rawMap.push(idx);cache[ci]=idx;
+    return idx;
+  }
+  function connect(c,e,i,j){
+    // Orient patch boundary: outward->inside face edge to inside->outward.
+    if(v[c[i]]>=0)next[e[i]]=e[j];else next[e[j]]=e[i];
+  }
+  for(z=0;z<N;z++){
+    plane(z+1,b);high.fill(-1);vertical.fill(-1);
+    for(y=0;y<N;y++)for(x=0;x<N;x++){
+      const k=x+y*n;
+      const v0=a[k],v1=a[k+1],v2=a[k+n],v3=a[k+n+1],v4=b[k],v5=b[k+1],v6=b[k+n],v7=b[k+n+1];
+      if((v0<0)===(v1<0)&&(v0<0)===(v2<0)&&(v0<0)===(v3<0)&&(v0<0)===(v4<0)&&(v0<0)===(v5<0)&&(v0<0)===(v6<0)&&(v0<0)===(v7<0))continue;
+      v[0]=v0;v[1]=v1;v[2]=v2;v[3]=v3;v[4]=v4;v[5]=v5;v[6]=v6;v[7]=v7;
+      active++;
+      counts[Math.floor(x/4)+countsN*(Math.floor(y/4)+countsN*Math.floor(z/4))]++;
+      crossings.fill(-1);next.fill(-1);
+      for(let e=0;e<12;e++){const [i,j]=EDGES[e];if((v[i]<0)!==(v[j]<0))crossings[e]=crossing(e);}
+      if(!mesh)continue;
+      for(const [c,e] of FACES){
+        let q0=-1,q1=-1,count=0;
+        for(let i=0;i<4;i++)if(crossings[e[i]]>=0){if(count===0)q0=i;else if(count===1)q1=i;count++;}
+        if(count===2)connect(c,e,q0,q1);
+        else if(count===4){
+          const q=v[c[0]]*v[c[2]]-v[c[1]]*v[c[3]];
+          // The zero determinant fallback selects outside as connected, and
+          // is invariant to rotating/reversing the face corner order.
+          const connected0=q>0||(q===0&&v[c[0]]>=0);
+          if(connected0){connect(c,e,0,1);connect(c,e,2,3);}
+          else{connect(c,e,3,0);connect(c,e,1,2);}
+        }
+      }
+      for(let start=0;start<12;start++){
+        if(next[start]<0)continue;
+        let e=start,len=0;
+        while(e>=0&&next[e]>=0&&len<12){
+          loop[len++]=crossings[e];const k=next[e];next[e]=-1;e=k;
+          if(e===start)break;
+        }
+        if(e!==start||len<3)throw Error('Invalid cube contour loop');
+        if(len===3){indices.push(loop[0],loop[1],loop[2]);continue;}
+        let px=0,py=0,pz=0;
+        for(let i=0;i<len;i++){const q=3*loop[i];px+=position.data[q];py+=position.data[q+1];pz+=position.data[q+2];}
+        const center=position.length/3;position.push(px/len,py/len,pz/len);
+        for(let i=0;i<len;i++)indices.push(center,loop[i],loop[(i+1)%len]);
+      }
+    }
+    [a,b]=[b,a];[low,high]=[high,low];
+    if(z%2===0||z===N-1)progress('Sampling & contouring',(z+1)/N);
+  }
+  const positions=position.done(),indicesArray=indices.done(),pointPositions=raw.done();
+  const result={positions,normals:mesh?calculateNormals(positions,indicesArray):new Float32Array(0),indices:indicesArray,pointPositions,pointMap:rawMap.done(),
+    active,gridPoints:n**3,actualSamples,interior,boundaryInside,step:h};
+  return {result,counts,countsN,orbit};
+}

@@ -4,7 +4,7 @@ import {presets,defaultOptions,makeField} from '../fractals.js';
 import {sampleField,extractSurface} from '../mesher.js';
 import {toOBJ,toSTL,toGLB,toPLY} from '../exporters.js';
 function make(id,resolution=32,override={}){
-  const options={...defaultOptions(id),resolution,...override};
+  const options={...defaultOptions(id),iso:0,resolution,...override};
   return extractSurface(sampleField(makeField(options),options),{mesh:true,refine:options.refine});
 }
 function topology(m){
@@ -44,7 +44,7 @@ test('each default fractal produces finite nonempty indexed geometry',()=>{
   }
 });
 test('point-cloud vertices match the tessellated mesh exactly',()=>{
-  const o={...defaultOptions('bulb'),resolution:24};
+  const o={...defaultOptions('bulb'),iso:0,resolution:24};
   const grid=sampleField(makeField(o),o);
   const p=extractSurface(grid,{mesh:false,refine:o.refine}),m=extractSurface(grid,{mesh:true,refine:o.refine});
   assert.deepEqual(p.positions,m.positions);
@@ -78,4 +78,66 @@ test('polishing retains raw samples and bounds movement',async()=>{
   assert.ok(smooth.some((v,i)=>v!==raw[i]));
   for(let i=0;i<raw.length;i+=3)assert.ok(Math.hypot(smooth[i]-raw[i],smooth[i+1]-raw[i+1],smooth[i+2]-raw[i+2])<=step*.8+1e-6);
   assert.ok(smooth.every(Number.isFinite));
+});
+
+import {makeDistanceField} from '../distance.js';
+import {contourCubes} from '../cubes.js';
+import {makeAttributes,colorize} from '../colors.js';
+function cube(id,resolution=40,overrides={},mesh=true){
+  const o={...defaultOptions(id),resolution,...overrides};
+  const {field,orbit}=makeDistanceField(o);
+  const c=contourCubes(field,o,{mesh});
+  c.result.attributes=makeAttributes(c.result,c.counts,c.countsN,o,orbit);
+  return c.result;
+}
+test('axis-edge samples have two grid-aligned coordinates; no diagonal crossings',()=>{
+  const o={...defaultOptions('bulb'),resolution:40,adaptive:false};
+  const m=cube('bulb',40,{adaptive:false});
+  const h=2*o.bounds/o.resolution;
+  for(let i=0;i<m.pointPositions.length;i+=3){
+    const near=[0,1,2].filter(k=>{const t=(m.pointPositions[i+k]+o.bounds)/h;return Math.abs(t-Math.round(t))<2e-5;});
+    assert.ok(near.length>=2);
+  }
+  const p=cube('bulb',40,{adaptive:false},false);
+  assert.deepEqual(p.pointPositions,m.pointPositions);
+  assert.equal(p.indices.length,0);
+  assert.equal(m.pointMap.length,m.pointPositions.length/3);
+});
+test('new contourer: closed and consistently wound across all presets',()=>{
+  for(const {id} of presets){
+    const m=cube(id,36,{adaptive:false});
+    assert.ok(m.positions.length,id);assert.ok(m.indices.length,id);
+    assert.equal(m.attributes.length,m.positions.length);
+    const t=topology(m);
+    assert.equal(t.boundary,0,id+' boundary edges');assert.equal(t.nonmanifold,0,id+' nonmanifold edges');assert.equal(t.inconsistent,0,id+' winding');assert.ok(t.volume>0,id);
+  }
+});
+test('analytic sphere has no preferred axis and accurately approximates volume',()=>{
+  const m=cube('sphere',48,{adaptive:false});
+  const t=topology(m);
+  assert.ok(Math.abs(t.volume-4*Math.PI/3)<.03);
+  let moments=[0,0,0];
+  for(let i=0;i<m.pointPositions.length;i++)moments[i%3]+=m.pointPositions[i]**2;
+  assert.ok(Math.max(...moments)-Math.min(...moments)<.001*moments[0]);
+});
+test('distance envelope and exact escape boundary both generate valid bulb geometry',()=>{
+  const a=cube('bulb',40,{fieldMode:'distance',adaptive:false}),b=cube('bulb',40,{fieldMode:'escape',adaptive:false});
+  assert.notEqual(a.positions.length,b.positions.length);
+  for(const m of [a,b])assert.equal(topology(m).boundary,0);
+});
+test('conservative exterior skips match exhaustive bulb crossings in this regression',()=>{
+  const a=cube('bulb',64,{adaptive:false}),b=cube('bulb',64,{adaptive:true});
+  assert.deepEqual(a.pointPositions,b.pointPositions);
+  assert.deepEqual(a.indices,b.indices);
+  assert.ok(b.actualSamples<a.actualSamples);
+});
+test('dimension, orbit, and escape colors are distinct; GLB and PLY retain vertex colors',()=>{
+  const m=cube('bulb',32,{adaptive:false});const colors=colorize(m,'dimension'),orbit=colorize(m,'orbit');
+  assert.equal(colors.length,m.positions.length);assert.notDeepEqual(colors,orbit);
+  assert.equal(colorize(m,'escape','ember',true).length,m.pointPositions.length);
+  const glb=toGLB({...m,colors}),v=new DataView(glb),jl=v.getUint32(12,true);
+  const doc=JSON.parse(new TextDecoder().decode(new Uint8Array(glb,20,jl)));
+  assert.equal(doc.meshes[0].primitives[0].attributes.COLOR_0,3);
+  assert.equal(doc.accessors[3].count,m.positions.length/3);
+  const ply=toPLY({...m,colors});assert.ok(new TextDecoder().decode(ply.subarray(0,400)).includes('property uchar red'));
 });

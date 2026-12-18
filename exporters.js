@@ -12,17 +12,18 @@ export function toOBJ({positions,normals,indices}){
   }
   return out.join('');
 }
-export function toPLY({positions,normals,indices},pointsOnly=false){
-  const faceCount=pointsOnly?0:indices.length/3, nn=!pointsOnly&&normals.length===positions.length;
+export function toPLY({positions,normals,indices,colors},pointsOnly=false){
+  const faceCount=pointsOnly?0:indices.length/3, nn=!pointsOnly&&normals.length===positions.length, rgb=colors?.length===positions.length;
   const header=['ply','format binary_little_endian 1.0','comment 3d-fractal','element vertex '+positions.length/3,
-    'property float x','property float y','property float z',...(nn?['property float nx','property float ny','property float nz']:[]),
+    'property float x','property float y','property float z',...(nn?['property float nx','property float ny','property float nz']:[]),...(rgb?['property uchar red','property uchar green','property uchar blue']:[]),
     ...(faceCount?['element face '+faceCount,'property list uchar uint vertex_indices']:[]),'end_header',''].join('\n');
-  const h=new TextEncoder().encode(header), stride=nn?24:12;
+  const h=new TextEncoder().encode(header), stride=(nn?24:12)+(rgb?3:0);
   const buf=new Uint8Array(h.length+positions.length/3*stride+faceCount*13), view=new DataView(buf.buffer);
   buf.set(h);let o=h.length;
   for(let i=0;i<positions.length;i+=3){
     for(let j=0;j<3;j++){view.setFloat32(o,positions[i+j],true);o+=4;}
     if(nn)for(let j=0;j<3;j++){view.setFloat32(o,normals[i+j],true);o+=4;}
+    if(rgb)for(let j=0;j<3;j++)buf[o++]=colors[i+j];
   }
   for(let i=0;i<faceCount*3;i+=3){buf[o++]=3;for(let j=0;j<3;j++){view.setUint32(o,indices[i+j],true);o+=4;}}
   return buf;
@@ -41,8 +42,14 @@ export function toSTL({positions,indices}){
   }
   return buf;
 }
-export function toGLB({positions,normals,indices},color=[0.25,0.72,0.67]){
-  const chunks=[positions,normals,indices], offs=[0,positions.byteLength,positions.byteLength+normals.byteLength], len=offs[2]+indices.byteLength;
+export function toGLB({positions,normals,indices,colors},color=[0.25,0.72,0.67]){
+  const chunks=[positions,normals,indices];
+  if(colors?.length===positions.length){
+    const rgba=new Uint8Array(positions.length/3*4);
+    for(let i=0,j=0;i<colors.length;i+=3,j+=4){for(let k=0;k<3;k++)rgba[j+k]=Math.round(255*Math.pow(colors[i+k]/255,2.2));rgba[j+3]=255;}
+    chunks.push(rgba);color=[1,1,1];
+  }
+  const offs=[];let len=0;for(const c of chunks){offs.push(len);len+=c.byteLength;}
   const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
   for(let i=0;i<positions.length;i++) {const c=i%3;min[c]=Math.min(min[c],positions[i]);max[c]=Math.max(max[c],positions[i]);}
   const doc={asset:{version:'2.0',generator:'3d-fractal'},scene:0,scenes:[{nodes:[0]}],nodes:[{mesh:0,name:'Fractal surface'}],
@@ -51,6 +58,10 @@ export function toGLB({positions,normals,indices},color=[0.25,0.72,0.67]){
     buffers:[{byteLength:len}],bufferViews:chunks.map((x,i)=>({buffer:0,byteOffset:offs[i],byteLength:x.byteLength,target:i===2?34963:34962})),
     accessors:[{bufferView:0,componentType:5126,count:positions.length/3,type:'VEC3',min,max},
       {bufferView:1,componentType:5126,count:normals.length/3,type:'VEC3'},{bufferView:2,componentType:5125,count:indices.length,type:'SCALAR'}]};
+  if(chunks.length===4){
+    doc.meshes[0].primitives[0].attributes.COLOR_0=3;
+    doc.accessors.push({bufferView:3,componentType:5121,normalized:true,count:positions.length/3,type:'VEC4'});
+  }
   let json=new TextEncoder().encode(JSON.stringify(doc)), jl=(json.length+3)&~3, size=12+8+jl+8+len;
   let out=new ArrayBuffer(size),v=new DataView(out),bytes=new Uint8Array(out);
   v.setUint32(0,0x46546c67,true);v.setUint32(4,2,true);v.setUint32(8,size,true);

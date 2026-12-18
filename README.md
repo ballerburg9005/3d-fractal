@@ -1,83 +1,74 @@
 # 3D Fractal
 
-An interactive, dependency-free 3D fractal generator, point-cloud viewer and mesh tessellator. The browser calculates actual geometry instead of ray marching a shader.
+**Live demo:** https://ballerburg9005.github.io/3d-fractal/
 
-**Demo:** https://ballerburg9005.github.io/3d-fractal/
+An interactive, dependency-free browser generator for actual point clouds and indexed 3D meshes, not a ray-marched image. Includes quaternion 4D slice caching, orbit/escape/dimension coloring and Blender-ready GLB.
 
-## Getting started
+## Use
 
-Open the demo in a modern browser with WebGL 2. Choose a fractal, adjust its power, iteration count and lattice resolution, and click **Sample points** to make a surface point cloud. **Tessellate mesh** turns the sampled field into an indexed surface with smooth vertex normals. Switch between Points, Surface and Wireframe; use left drag to orbit, shift/right drag to pan, scroll to zoom, and the fit button to reset the camera.
+Choose one of eight fractals (Mandelbulb, Bulb Julia, Mandelbox, Burning Bulb, Quaternion Julia, Menger sponge, Sierpiński tetrahedron, Vicsek cross) or the reference sphere. **Sample points** displays actual field crossings. **Tessellate mesh** polygonizes the same sampled field. Switch between Points, Surface and Wireframe. Left drag orbits, shift/right drag pans, scroll zooms.
 
-Everything runs client-side, with sampling and tessellation offloaded to a dedicated Web Worker. No build step, dependencies, external assets, API or server-side computation.
+The recommended Mandelbulb settings are **Distance envelope**, 128³ for interactive work, 256³ or 384³ for fine detail, an envelope of 0.25–0.5 cells, 5 edge refinement steps and 0–2 mesh polish passes. At 512³ a large build can take minutes and significant memory. Increasing iterations alone is not the same as increasing geometric resolution. Try a smaller sampling extent if zooming into a fractal feature around the origin.
 
-To run locally:
+### What's different in version 3?
+
+The original marching-tetrahedra implementation always used the same cube body diagonal. It made a directional grid pattern especially visible on thin escape-time sets. The new contourer:
+- samples only the 12 **axis-aligned edges** of each cube; no repeated body diagonal;
+- uses a face-consistent bilinear asymptotic decider for ambiguous cube faces;
+- builds oriented contour loops and triangulates non-triangular loops around local centroids, sharing lattice-edge vertices across cells;
+- supports up to **512³** cells with rolling scalar planes rather than a full cubic float array;
+- renders actual triangles with smooth normals and optional screen-space ambient occlusion.
+
+Raw point exports contain *only* the field crossings, not triangle-fan centers or polished vertices. Polygon exports contain the complete indexed mesh. Tessellating after point preview deterministically reevaluates the same lattice; it does not retain a massive volume in memory.
+
+### Surface field
+
+**Distance envelope** (default for escape sets) uses a derivative-based exterior distance estimator. A small positive isovalue in units of cell spacing approximates the finite surface a distance-estimated ray marcher would usually reveal. It avoids many numerical spikes from chasing every crossing of a discontinuous escape-time membership field. The distance estimates are approximate rather than mathematically exact signed distances. A zero envelope or **Exact escape boundary** can reveal thinner features, but can also look noisier. With exact escape boundary the cell offset and empty-space optimization are disabled.
+
+Optional **Skip distant empty blocks** evaluates the distance at block centers, then skips samples only when the estimate exceeds a conservative safety margin (three enclosing radii plus two cells). This is a heuristic for fractal DEs, not a provably conservative bound: disable it for exhaustive lattice sampling, especially when testing unusual powers. No variable-resolution transition seams are introduced.
+
+Analytic finite IFS sets retain their implicit fields. The Mandelbox is intentionally clipped to a cube. Bounded alternating mesh polish is optional and does not change connectivity, but can soften detail and does not guarantee freedom from geometric self-intersections.
+
+### Colored fractal geometry
+
+- **Local surface dimension:** an explicitly finite-scale mass/box-density proxy. Count mixed-sign fine cells in two nested spatial neighborhoods (3 and 7 coarse bins across), estimate the log-count/log-scale slope, then interpolate the estimate smoothly at vertices. The palette spans approximate D=1.5–3.0. This is not an exact mathematical pointwise Hausdorff dimension.
+- **Orbit trap:** proximity to coordinate planes during the escape orbit, using a log-scaled minimum.
+- **Smooth escape bands:** continuous escape iteration count, rendered as repeated bands.
+- **Solid:** traditional color swatches.
+
+All three color attributes are computed during meshing, so palette changes don't regenerate geometry. GLB stores RGB as normalized vertex colors; PLY stores RGB bytes for mesh and raw points. OBJ/STL are standard uncolored geometry. Screen-space ambient occlusion changes viewport lighting, not exported geometry.
+
+### Explore 4D
+
+Select **Quaternion Julia**, then choose the W interval, number of slices (9–65) and per-slice resolution (48–160³) and press **Precompute 4D slices**. The default interval −1.6 to +1.6 includes empty ends of the chosen quaternion set. Every slice is independently tessellated in a worker. Once complete, drag the W slider or play the cache; it uploads an existing mesh without reevaluating the fractal. All frames are discrete slices, not interpolated between differing topologies. Exports apply to the currently displayed frame. The cache is local to the current browser session, capped at 320 MiB of typed-array data, and can be cleared or canceled. Higher frame counts/resolution cost more time and memory; use 33 at 64³ first.
+
+## Export to Blender
+
+Click **GLB — Blender / glTF** and use Blender's File → Import → glTF 2.0. Vertex colors, mesh and normals are included; Blender's material preview can display the glTF material. Other export buttons:
+- OBJ: indexed vertices, triangles and normals.
+- STL: binary triangle mesh (dimensionless coordinates; scale for print).
+- PLY mesh / point cloud: binary little-endian geometry, plus RGB if using a fractal palette.
+- JSON: generator parameters and palette. Version 1 presets migrate to the new field units.
+
+## Local run and development
 
 ```sh
 git clone https://github.com/ballerburg9005/3d-fractal.git
 cd 3d-fractal
 python3 -m http.server 8000
-```
-
-Open http://localhost:8000. Use a local HTTP server rather than opening index.html directly with file://, because browser module workers require a valid origin.
-
-## Fractals
-
-| Type | Method |
-| --- | --- |
-| Mandelbulb | Spherical polar power map |
-| Bulb Julia | Fixed-constant spherical power Julia set |
-| Burning Bulb | Absolute-coordinate 3D Burning Ship-inspired variant |
-| Mandelbox | Box and sphere folding with configurable scale and clip bounds |
-| Quaternion Julia | 3D slice of a 4D quadratic Julia set |
-| Menger sponge | Recursive cross-shaped subtraction |
-| Sierpiński tetrahedron | Tetrahedral iterated function system |
-| Vicsek cross | Seven-copy 3D cross IFS |
-| Sphere | Analytic reference surface for testing |
-
-Depth, power, and map-specific parameters are adjustable. Surface offset shifts the sampled isovalue; it is an approximate field offset, not necessarily a uniform geometric distance (especially for escape-time fractals). The finite Julia constant and slice controls are intentionally compact rather than exposing every possible coefficient.
-
-## Mesh generation
-
-1. Sample a scalar field on a regular `(N+1)^3` point lattice. Negative samples mean solid; positive samples mean exterior. Escape-time sets use a finite iteration/bailout classification; finite IFS sets use implicit fields.
-2. Split every mixed-sign cell into six conforming tetrahedra. Locate sign changes on their edges. Optional bisection re-evaluates the original field along each edge for better placement (especially across escape discontinuities).
-3. Cache each crossing using its pair of global point IDs. Point mode displays precisely these boundary points, without constructing any faces.
-4. Tessellate each tetrahedron by the sign pattern, reusing cached crossing vertices. Set outward winding and calculate area-weighted vertex normals.
-5. Optionally apply bounded Taubin-style mesh polishing to reduce sampling artifacts while retaining the original crossing points for point rendering and PLY export. Set Mesh polish to 0 for the original unmodified positions and sharper corners.
-6. Rasterize the indexed triangles using WebGL 2. The rendered mesh positions and indices are sent to the polygon export functions; point-cloud exports retain the raw crossings.
-
-A conforming decomposition avoids mismatched diagonals between cells and allows actual tunnels and disconnected components. Unlike nearest-neighbor triangulation on a scattered XYZ cloud, it retains spatial connectivity from the original sampled field. Arbitrary unordered imported point sets are not supported by this first version.
-
-## Export to Blender
-
-Click **GLB — Blender / glTF** (binary glTF 2.0, with mesh, normals and viewport-selected material). In Blender choose **File → Import → glTF 2.0** and open the downloaded file.
-
-- **OBJ**: indexed vertices, faces and normals. Use File → Import → Wavefront (.obj).
-- **STL**: binary triangle mesh for slicers and CAD workflows. Units are the fractal's dimensionless coordinates; rescale for a physical print.
-- **PLY polygon mesh**: binary little-endian vertices, normals and faces.
-- **PLY point cloud**: binary little-endian positions, no faces.
-- **JSON**: reproducible generator parameters, importable in this app.
-
-Exports are based on the last completed generation, not pending slider changes. Tessellate before downloading a polygon-based format.
-
-## Resolution and limitations
-
-A mathematical fractal has detail at arbitrary scales; a finite mesh cannot. Mesh polish is an approximation; it can soften fine features and does not guarantee geometric intersection-free triangles. A fine grid and more edge refinement can improve the surface, but thin features below grid spacing can disappear or fuse. Iterations change the finite approximation and do not automatically increase mesh resolution. A high grid resolution has cubic sampling cost and can use substantial memory. Generation can be canceled.
-
-For a closed mesh, leave a margin of empty space around the solid. The UI warns when solid samples reach the volume boundary. The Mandelbox is intentionally clipped. Open or pinched features, self-contact configurations, and pathological parameter choices still require mesh inspection/repair before manufacturing. This is a uniform-grid mesher, not an adaptive octree or decimator.
-
-## Development
-
-```sh
+# open http://localhost:8000
 npm test
 ```
 
-Uses Node's built-in test runner (no npm install). Tests cover all default fields, mesh topology and winding, sphere volume/normals, exact point/mesh vertex equality, clipping detection, and export file structures.
+No dependencies, bundler or server-side computation. WebGL 2 and module workers require a modern browser and HTTP(S) origin. GitHub Pages serves the root of main.
 
-- `fractals.js`: scalar field functions and presets
-- `mesher.js`: lattice sampling and isosurface extraction
-- `worker.js`: asynchronous generation with lattice reuse
-- `viewer.js`: WebGL 2 rasterization and camera
-- `exporters.js`: binary and text mesh exporters
-- `app.js`: controls and application state
+The tests check the original mesher for regression, the new cube contourer for axis-only crossings and winding/topology, sphere volume and symmetry, approximate skip-vs-exhaustive parity for a representative bulb, bounded polishing, all presets, and export structures including vertex colors. Ambiguous cube faces are resolved consistently, but this is not the full MC33 algorithm for interior ambiguity; tiny components below grid spacing can disappear or merge and extreme configurations can self-contact. Inspect and repair exported geometry before manufacturing.
 
-For GitHub Pages, publish the default branch from the repository root. No workflow or bundler is required.
+- fractals.js: finite escape/implicit fractal field definitions
+- distance.js: distance estimators and orbit measures
+- cubes.js: rolling-plane axis-edge contourer
+- colors.js: finite-scale dimension and orbit palettes
+- worker.js: mesh generation, optional polish and 4D cache computation
+- viewer.js: rasterization, color, screen-space AO and camera
+- exporters.js: binary/text geometry
+- app.js: application and cache controls

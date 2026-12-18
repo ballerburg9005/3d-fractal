@@ -1,14 +1,18 @@
-import {presets,getPreset,defaultOptions} from './fractals.js?v=2';
-import {Viewer} from './viewer.js?v=2';
-import {toGLB,toOBJ,toSTL,toPLY,download} from './exporters.js?v=2';
-const $=id=>document.getElementById(id), all=s=>Array.from(document.querySelectorAll(s));
-const fmt=new Intl.NumberFormat();
+import {presets,getPreset,defaultOptions} from './fractals.js?v=3';
+import {Viewer} from './viewer.js?v=3';
+import {colorize,paletteColor} from './colors.js?v=3';
+import {toGLB,toOBJ,toSTL,toPLY,download} from './exporters.js?v=3';
+const $=id=>document.getElementById(id),all=s=>Array.from(document.querySelectorAll(s)),fmt=new Intl.NumberFormat();
 const keys=['iterations','power','detail','resolution','bounds','refine','iso','polish'];
-let viewer,worker=null,request=0,busy=false,result=null,generated=null,generatedSeconds=0,mode='mesh',color=[.278,.62,.565];
+let viewer,worker=null,request=0,busy=false,sequenceBusy=false,result=null,generated=null,generatedSeconds=0,mode='mesh',color=[.278,.62,.565];
+let pending=null,lastOptions=null,requestedMode='mesh',frames=[],sequenceInfo=null,playTimer=null;
 const colorFromHex=s=>[1,3,5].map(i=>parseInt(s.slice(i,i+2),16)/255);
 const initialId=new URLSearchParams(location.search).get('fractal')||'bulb';
 for(const p of presets){const opt=document.createElement('option');opt.value=p.id;opt.textContent=p.name;$('fractal').append(opt);}
-function options(){const o={id:$('fractal').value};for(const k of keys)o[k]=Number($(k).value);return o;}
+function options(){
+  const o={id:$('fractal').value};for(const k of keys)o[k]=Number($(k).value);
+  o.fieldMode=$('field-mode').value;o.adaptive=$('adaptive').checked;return o;
+}
 function range(k,min,max,step){const node=$(k);node.min=min;node.max=max;node.step=step;}
 function configure(id,values=null){
   const p=getPreset(id),o={...defaultOptions(p.id),...values,id:p.id};
@@ -17,119 +21,180 @@ function configure(id,values=null){
   $('power-row').hidden=!p.powerLabel;$('power-label').textContent=p.powerLabel||'Power';
   $('detail-row').hidden=!p.detailLabel;$('detail-label').textContent=p.detailLabel||'Parameter';
   $('refine-row').hidden=!p.escape;
-  if(p.escape)range('iterations',3,32,1);
+  $('field-mode-row').hidden=!p.escape;
+  $('slice-settings').hidden=p.id!=='quaternion';
+  $('slice-player').hidden=p.id!=='quaternion'||!sequenceInfo;
+  if(p.escape)range('iterations',3,48,1);
   else range('iterations',1,p.id==='tetra'?7:p.id==='menger'||p.id==='cross'?5:1,1);
   if(p.id==='box'){range('power',-2.6,-1.1,.05);range('detail',.6,4.5,.05);}
   else{range('power',2,16,.1);
     if(p.id==='tetra'||p.id==='cross')range('detail',0,.06,.001);
+    else if(p.id==='quaternion')range('detail',-2,2,.001);
     else range('detail',-.85,.85,.01);
   }
-  // Hidden input defaults must remain valid in their HTML range.
+  range('iso',p.escape?0:-1.5,1.5,.05);
+  $('iso-label').textContent=p.escape?'Envelope (cells)':'Surface offset (cells)';
   for(const k of keys)if(Number.isFinite(o[k]))$(k).value=o[k];
+  $('field-mode').value=p.escape&&o.fieldMode==='escape'?'escape':'distance';$('adaptive').checked=!!o.adaptive&&p.escape;
   updateLabels();
 }
 function updateLabels(){
-  const o=options(),digits={iterations:0,power:2,detail:3,resolution:0,bounds:2,refine:0,iso:3,polish:0};
+  const o=options(),p=getPreset(o.id),digits={iterations:0,power:2,detail:3,resolution:0,bounds:2,refine:0,iso:2,polish:0};
   for(const k of keys)$(k+'-val').textContent=k==='resolution'?o[k]+'³':String(Number(o[k].toFixed(digits[k])));
-  $('gridhint').textContent=fmt.format((o.resolution+1)**3)+' lattice samples · '+(2*o.bounds/o.resolution).toFixed(4)+' unit spacing';
+  $('iso-row').hidden=p.escape&&o.fieldMode==='escape';
+  $('adaptive-row').hidden=!p.escape||o.fieldMode==='escape';
+  $('gridhint').textContent=fmt.format((o.resolution+1)**3)+' grid locations · '+(2*o.bounds/o.resolution).toFixed(4)+' unit spacing'+(o.resolution>=384?' · may take minutes':'');
   all('[data-resolution]').forEach(b=>b.classList.toggle('active',Number(b.dataset.resolution)===o.resolution));
   $('dirty').textContent=generated&&JSON.stringify(o)!==JSON.stringify(generated)?'Settings changed — regenerate to apply.':'';
 }
 function updateButtons(){
   $('sample').disabled=busy||!viewer;$('generate').disabled=busy||!viewer;$('cancel').hidden=!busy;
+  $('precompute').disabled=busy||!viewer;$('fractal').disabled=sequenceBusy;
+  $('play-slices').disabled=busy||!sequenceInfo;$('slice-scrub').disabled=busy||!sequenceInfo;
+  $('clear-cache').disabled=busy;
   all('[data-mode]').forEach(b=>{
-    b.classList.toggle('selected',b.dataset.mode===mode);
-    b.setAttribute('aria-pressed',String(b.dataset.mode===mode));
-    b.disabled=!viewer||(!result&&busy);
+    b.classList.toggle('selected',b.dataset.mode===mode);b.setAttribute('aria-pressed',String(b.dataset.mode===mode));b.disabled=!viewer||busy;
   });
   all('[data-export]').forEach(b=>{
-    const kind=b.dataset.export;
-    b.disabled=busy||!result||(kind==='points'?!result.positions.length:kind==='json'?false:!result.indices.length);
+    const kind=b.dataset.export;b.disabled=busy||!result||(kind==='points'?!(result.pointPositions||result.positions).length:kind==='json'?false:!result.indices.length);
   });
 }
 function setMode(next){
   mode=next;if(viewer){viewer.mode=next;viewer.draw();}
-  $('mode-tag').textContent=next==='points'?'Surface point cloud':next==='wire'?'Triangle edges':'Triangle mesh';
+  $('mode-tag').textContent=next==='points'?'Raw axis-edge point cloud':next==='wire'?'Triangle edges':'Triangle mesh';
   updateButtons();
 }
+function present(r,o,elapsed,next='mesh',forceFit=false){
+  result=r;generated=o;generatedSeconds=elapsed;
+  const fit=forceFit||!viewer.result||!lastOptions||lastOptions.id!==o.id||lastOptions.bounds!==o.bounds;
+  lastOptions=o;mode=next;viewer.mode=next;viewer.setGeometry(r,o.bounds,fit);
+  setMode(next);
+  $('view-title').textContent=getPreset(o.id).name+(o.id==='quaternion'?' · W '+o.detail.toFixed(3):'');
+  $('vertices').textContent=fmt.format((r.pointPositions||r.positions).length/3);
+  $('triangles').textContent=fmt.format(r.indices.length/3);
+  $('samples').textContent=fmt.format(r.actualSamples??r.gridPoints);$('time').textContent=Number.isFinite(elapsed)?elapsed.toFixed(2)+' s':'Cached';
+  $('empty').hidden=!!r.positions.length;$('empty').textContent='No surface here. Choose another slice or adjust the fractal settings.';
+  $('warning').hidden=!r.boundaryInside;$('warning').textContent=r.boundaryInside?'Solid touches sampling bounds. Increase Half extent before exporting a closed mesh.':'';
+  updateColorAvailability();updateLabels();updateButtons();
+}
 function createWorker(){
-  worker=new Worker(new URL('./worker.js?v=2',import.meta.url),{type:'module'});
+  worker=new Worker(new URL('./worker.js?v=3',import.meta.url),{type:'module'});
   worker.onmessage=({data})=>{
     if(data.request!==request)return;
     if(data.type==='progress'){
-      $('progress-text').textContent=data.stage+' · '+Math.round(data.value*100)+'%';
-      $('progress-bar').value=data.value;return;
+      $('progress-text').textContent=data.stage+' · '+Math.round(data.value*100)+'%';$('progress-bar').value=data.value;return;
     }
     if(data.type==='error'){fail(data.message);return;}
+    if(data.type==='frame'){
+      frames[data.index]={result:data.result,options:data.options};
+      $('cache-info').textContent=frames.length+' / '+sequenceInfo.frames+' slices · '+(data.bytes/1048576).toFixed(1)+' MiB cached';
+      return;
+    }
+    if(data.type==='sequenceDone'){
+      busy=false;sequenceBusy=false;$('progress').hidden=true;
+      const nearest=Math.max(0,Math.min(frames.length-1,Math.round((pending.detail-sequenceInfo.min)/(sequenceInfo.max-sequenceInfo.min)*(frames.length-1))));
+      $('slice-player').hidden=false;$('slice-scrub').max=frames.length-1;
+      $('cache-info').textContent=frames.length+' slices · '+(data.bytes/1048576).toFixed(1)+' MiB · '+data.elapsed.toFixed(1)+' s';
+      $('resolution').value=sequenceInfo.resolution;
+      showFrame(nearest,true);updateButtons();return;
+    }
     if(data.type==='result'){
-      busy=false;$('progress').hidden=true;result=data.result;generated=pending;generatedSeconds=data.elapsed;
-      const fit=!viewer.result||!lastOptions||lastOptions.id!==generated.id||lastOptions.bounds!==generated.bounds;
-      lastOptions=generated;
-      viewer.setGeometry(result,generated.bounds,fit);
-      setMode(data.mesh?requestedMode:'points');
-      $('view-title').textContent=getPreset(generated.id).name;
-      $('vertices').textContent=fmt.format(result.positions.length/3);
-      $('triangles').textContent=fmt.format(result.indices.length/3);
-      $('samples').textContent=fmt.format(result.gridPoints);
-      $('time').textContent=generatedSeconds.toFixed(2)+' s';
-      $('empty').hidden=!!result.positions.length;
-      $('empty').textContent='No surface crossings found. Try a larger extent, different parameters, or higher resolution.';
-      $('warning').hidden=!result.boundaryInside;
-      $('warning').textContent=result.boundaryInside?'The solid touches the sampling bounds. The mesh may be open at the edge; increase Half extent before exporting.':'';
-      updateLabels();updateButtons();
+      busy=false;$('progress').hidden=true;present(data.result,pending,data.elapsed,data.mesh?requestedMode:'points');
     }
   };
-  worker.onerror=e=>fail(e.message||'The worker could not run. Serve these files using a web server.');
+  worker.onerror=e=>fail(e.message||'Worker could not run. Serve the files over HTTP.');
+}
+function stopPlayback(){if(playTimer!==null){clearInterval(playTimer);playTimer=null;}$('play-slices').textContent='▶';$('play-slices').setAttribute('aria-label','Play 4D slices');}
+function clearCache(){
+  stopPlayback();frames=[];sequenceInfo=null;$('slice-player').hidden=true;
+  $('cache-info').textContent=$('slice-count').value+' frames · '+$('slice-resolution').value+'³ per frame';updateButtons();
 }
 function fail(message){
-  busy=false;$('progress').hidden=true;$('warning').hidden=false;$('warning').textContent=message;updateButtons();
+  if(sequenceBusy)clearCache();busy=false;sequenceBusy=false;$('progress').hidden=true;$('warning').hidden=false;$('warning').textContent=message;updateButtons();
 }
-let pending=null,lastOptions=null,requestedMode='mesh';
 function run(mesh=true,useOptions=options(),next=mesh?'mesh':'points'){
-  if(!viewer||busy)return;
+  if(!viewer||busy)return;stopPlayback();
   if(!worker)createWorker();
   busy=true;pending={...useOptions};requestedMode=next;request++;
   $('progress').hidden=false;$('progress-text').textContent=mesh?'Preparing tessellation…':'Preparing point samples…';$('progress-bar').value=0;
-  $('export-status').textContent='';updateButtons();
-  worker.postMessage({options:pending,mesh,request});
+  $('export-status').textContent='';updateButtons();worker.postMessage({options:pending,mesh,request});
 }
 function cancel(){
-  if(worker){worker.terminate();worker=null;}request++;busy=false;$('progress').hidden=true;$('dirty').textContent='Generation canceled.';updateButtons();
+  if(worker){worker.terminate();worker=null;}request++;if(sequenceBusy)clearCache();busy=false;sequenceBusy=false;$('progress').hidden=true;$('dirty').textContent='Generation canceled.';updateButtons();
 }
-function changeColor(hex){
+function runSequence(){
+  if(busy||!viewer||$('fractal').value!=='quaternion')return;
+  const min=Number($('slice-min').value),max=Number($('slice-max').value),count=Number($('slice-count').value),resolution=Number($('slice-resolution').value);
+  if(!(min<max&&min>=-2&&max<=2)){$('cache-info').textContent='Choose an increasing W interval inside −2 to 2.';return;}
+  clearCache();if(!worker)createWorker();
+  sequenceInfo={min,max,frames:count,resolution};pending=options();
+  busy=true;sequenceBusy=true;request++;$('progress').hidden=false;$('progress-bar').value=0;$('progress-text').textContent='Preparing 4D cache…';updateButtons();
+  worker.postMessage({options:pending,sequence:sequenceInfo,mesh:true,request});
+}
+function showFrame(i,fit=false){
+  const f=frames[i];if(!f)return;
+  const w=f.options.detail;
+  $('slice-scrub').value=i;$('slice-position').textContent=w.toFixed(3);$('slice-frame').textContent=(i+1)+' / '+frames.length;
+  $('detail').value=w;present(f.result,f.options,NaN,mode==='points'?'points':'mesh',fit);
+}
+function changeColor(hex,solid=true){
   color=colorFromHex(hex);$('custom-color').value=hex;
   all('[data-color]').forEach(b=>{const selected=b.dataset.color===hex;b.classList.toggle('active',selected);b.setAttribute('aria-pressed',String(selected));});
-  if(viewer){viewer.color=color;viewer.draw();}
+  if(viewer)viewer.color=color;if(solid)$('color-mode').value='solid';changeColorMode();
 }
-function spin(on){
-  $('autorotate').checked=on;$('spin').setAttribute('aria-pressed',String(on));if(viewer)viewer.auto=on;
+function updateColorAvailability(){
+  if(!generated)return;
+  const escape=getPreset(generated.id).escape;
+  for(const k of ['orbit','escape'])$('color-mode').querySelector('[value="'+k+'"]').disabled=!escape;
+  if(!escape&&['orbit','escape'].includes($('color-mode').value)){$('color-mode').value='dimension';changeColorMode();}
 }
-$('fractal').addEventListener('change',()=>configure($('fractal').value));
+function changeColorMode(){
+  const mode=$('color-mode').value,palette=$('palette').value;
+  $('palette-row').hidden=mode==='solid';
+  $('palette-low').textContent=mode==='dimension'?'D ≈ 1.5':mode==='orbit'?'Far from trap':'Early escape';
+  $('palette-high').textContent=mode==='dimension'?'D ≈ 3.0':mode==='orbit'?'Near trap':'Later escape';
+  $('color-explain').textContent=mode==='dimension'?'Finite-scale estimate of local surface complexity.':mode==='orbit'?'Closest approach to coordinate-plane orbit traps.':mode==='escape'?'Continuous iteration bands near the escape surface.':'';
+  const stops=Array.from({length:9},(_,i)=>'rgb('+Array.from(paletteColor(i/8,palette),v=>Math.round(v*255)).join(',')+')');
+  $('palette-gradient').style.background='linear-gradient(90deg,'+stops.join(',')+')';
+  viewer?.setColorMode(mode,palette);
+}
+function spin(on){$('autorotate').checked=on;$('spin').setAttribute('aria-pressed',String(on));if(viewer)viewer.auto=on;}
+$('fractal').addEventListener('change',()=>{stopPlayback();configure($('fractal').value);});
 $('reset').onclick=()=>configure($('fractal').value);
 for(const k of keys)$(k).addEventListener('input',updateLabels);
+$('field-mode').onchange=updateLabels;$('adaptive').onchange=updateLabels;
 all('[data-resolution]').forEach(b=>b.onclick=()=>{$('resolution').value=b.dataset.resolution;updateLabels();});
 $('generate').onclick=()=>run(true);$('sample').onclick=()=>run(false);$('cancel').onclick=cancel;
+$('precompute').onclick=runSequence;$('clear-cache').onclick=clearCache;
+for(const k of ['slice-count','slice-resolution'])$(k).onchange=()=>{if(!sequenceInfo)$('cache-info').textContent=$('slice-count').value+' frames · '+$('slice-resolution').value+'³ per frame';};
+$('slice-scrub').oninput=()=>{stopPlayback();showFrame(Number($('slice-scrub').value));};
+$('play-slices').onclick=()=>{
+  if(playTimer!==null){stopPlayback();return;}
+  if(!sequenceInfo||busy)return;$('play-slices').textContent='⏸';$('play-slices').setAttribute('aria-label','Pause 4D slices');
+  playTimer=setInterval(()=>showFrame((Number($('slice-scrub').value)+1)%frames.length),125);
+};
 all('[data-mode]').forEach(b=>b.onclick=()=>{
-  const next=b.dataset.mode;
-  if(busy)return;
-  if(next!=='points'&&(!result||!result.indices.length)){run(true,generated||options(),next);return;}
-  setMode(next);
+  const next=b.dataset.mode;if(busy)return;
+  if(next!=='points'&&(!result||!result.indices.length)&&result?.positions.length){run(true,generated||options(),next);return;}setMode(next);
 });
 $('fit').onclick=()=>viewer?.fit();$('zoom-in').onclick=()=>viewer?.zoom(.8);$('zoom-out').onclick=()=>viewer?.zoom(1.25);
 $('spin').onclick=()=>spin(!$('autorotate').checked);$('autorotate').onchange=()=>spin($('autorotate').checked);
 $('point-size').oninput=()=>{$('point-size-val').textContent=$('point-size').value;if(viewer){viewer.pointSize=Number($('point-size').value);viewer.draw();}};
+$('ao').oninput=()=>{$('ao-val').textContent=Math.round(Number($('ao').value)*100)+'%';if(viewer){viewer.ao=Number($('ao').value);viewer.draw();}};
 all('[data-color]').forEach(b=>b.onclick=()=>changeColor(b.dataset.color));$('custom-color').oninput=()=>changeColor($('custom-color').value);
+$('color-mode').onchange=changeColorMode;$('palette').onchange=changeColorMode;
 all('[data-export]').forEach(b=>b.onclick=async()=>{
-  if(!result||busy)return;
-  const type=b.dataset.export, name=generated.id+'-'+generated.resolution, status=$('export-status');
+  if(!result||busy)return;stopPlayback();
+  const type=b.dataset.export,name=generated.id+'-'+generated.resolution+(generated.id==='quaternion'?'-w'+generated.detail.toFixed(3):''),status=$('export-status');
   status.textContent='Preparing '+type.toUpperCase()+'…';await new Promise(r=>setTimeout(r,20));
   try{
-    if(type==='glb')download(name+'.glb',toGLB(result,color),'model/gltf-binary');
+    const cm=$('color-mode').value,pal=$('palette').value,colors=colorize(result,cm,pal);
+    if(type==='glb')download(name+'.glb',toGLB({...result,colors},colors?[1,1,1]:color),'model/gltf-binary');
     else if(type==='obj')download(name+'.obj',toOBJ(result),'text/plain');
     else if(type==='stl')download(name+'.stl',toSTL(result));
-    else if(type==='ply')download(name+'.ply',toPLY(result));
-    else if(type==='points')download(name+'-points.ply',toPLY({...result,positions:result.pointPositions||result.positions},true));
-    else download(name+'.json',JSON.stringify({version:1,...generated,color:$('custom-color').value},null,2),'application/json');
+    else if(type==='ply')download(name+'.ply',toPLY({...result,colors}));
+    else if(type==='points')download(name+'-points.ply',toPLY({...result,positions:result.pointPositions||result.positions,colors:colorize(result,cm,pal,true)},true));
+    else download(name+'.json',JSON.stringify({version:2,...generated,color:$('custom-color').value,colorMode:cm,palette:pal},null,2),'application/json');
     status.textContent='Download requested.';
   }catch(e){status.textContent='Export failed: '+e.message;}
 });
@@ -137,14 +202,15 @@ $('import-preset').onchange=async e=>{
   const file=e.target.files[0];if(!file)return;
   try{
     const o=JSON.parse(await file.text());
-    if(o.version!==1||!presets.some(p=>p.id===o.id)||keys.filter(k=>k!=='polish').some(k=>typeof o[k]!=='number'||!Number.isFinite(o[k])))throw new Error('Invalid fractal preset.');
-    configure(o.id,o);if(/^#[0-9a-f]{6}$/i.test(o.color))changeColor(o.color);
-    $('dirty').textContent='Preset loaded — regenerate to apply.';
-    $('export-status').textContent='Preset loaded.';
+    if(![1,2].includes(o.version)||!presets.some(p=>p.id===o.id)||keys.filter(k=>k!=='polish').some(k=>typeof o[k]!=='number'||!Number.isFinite(o[k])))throw Error('Invalid fractal preset.');
+    if(o.version===1){o.iso=getPreset(o.id).escape?.35:o.iso/(2*o.bounds/o.resolution);o.fieldMode='distance';o.adaptive=getPreset(o.id).escape;}
+    configure(o.id,o);if(/^#[0-9a-f]{6}$/i.test(o.color))changeColor(o.color,false);
+    if(['dimension','orbit','escape','solid'].includes(o.colorMode))$('color-mode').value=o.colorMode;
+    if(['aurora','ember','spectrum','ice'].includes(o.palette))$('palette').value=o.palette;changeColorMode();
+    $('dirty').textContent='Preset loaded — regenerate to apply.';$('export-status').textContent='Preset loaded.';
   }catch(err){$('export-status').textContent='Could not load preset: '+err.message;}
   e.target.value='';
 };
 configure(initialId);
-try{
-  viewer=new Viewer($('viewport'));changeColor('#479e90');run(true);
-}catch(e){fail(e.message);$('empty').hidden=false;$('empty').textContent='Could not initialize the 3D viewer.';}
+try{viewer=new Viewer($('viewport'));changeColor('#479e90',false);run(true);}
+catch(e){fail(e.message);$('empty').hidden=false;$('empty').textContent='Could not initialize the 3D viewer.';}
