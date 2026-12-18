@@ -118,3 +118,38 @@ export function meshEdges(indices){
   }
   return out;
 }
+
+// Optional Taubin-style alternating smoothing. Each triangle contributes both
+// directions of its edges, so shared interior edges receive equal weight. The
+// displacement bound keeps polishing local to the sampling scale; points on
+// the boundary of the sampled domain are pinned.
+export function polishSurface(raw,indices,passes,step,size,onProgress=()=>{}){
+  let current=new Float32Array(raw), next=new Float32Array(raw.length);
+  const sums=new Float32Array(raw.length), counts=new Uint32Array(raw.length/3);
+  const limit=step*.8;
+  for(let pass=0;pass<passes*2;pass++){
+    const weight=pass%2===0?.5:-.53;
+    sums.fill(0);counts.fill(0);
+    for(let i=0;i<indices.length;i+=3){
+      const a=indices[i],b=indices[i+1],c=indices[i+2];
+      const j=a*3,k=b*3,l=c*3;
+      for(let t=0;t<3;t++){
+        sums[j+t]+=current[k+t]+current[l+t];
+        sums[k+t]+=current[j+t]+current[l+t];
+        sums[l+t]+=current[j+t]+current[k+t];
+      }
+      counts[a]+=2;counts[b]+=2;counts[c]+=2;
+    }
+    for(let i=0;i<raw.length;i+=3){
+      const count=counts[i/3];
+      if(!count||Math.max(Math.abs(raw[i]),Math.abs(raw[i+1]),Math.abs(raw[i+2]))>=size-step*1e-4){
+        next[i]=current[i];next[i+1]=current[i+1];next[i+2]=current[i+2];continue;
+      }
+      const x=current[i]+weight*(sums[i]/count-current[i]),y=current[i+1]+weight*(sums[i+1]/count-current[i+1]),z=current[i+2]+weight*(sums[i+2]/count-current[i+2]);
+      const dx=x-raw[i],dy=y-raw[i+1],dz=z-raw[i+2],scale=Math.min(1,limit/(Math.hypot(dx,dy,dz)||1));
+      next[i]=raw[i]+dx*scale;next[i+1]=raw[i+1]+dy*scale;next[i+2]=raw[i+2]+dz*scale;
+    }
+    [current,next]=[next,current];onProgress((pass+1)/(passes*2));
+  }
+  return current;
+}

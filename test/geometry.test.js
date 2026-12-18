@@ -69,3 +69,13 @@ test('sampling bounds report potential clipped mesh',()=>{
   const m=make('sphere',20,{bounds:.7});
   assert.ok(m.boundaryInside>0);
 });
+
+test('polishing retains raw samples and bounds movement',async()=>{
+  const {polishSurface}=await import('../mesher.js');
+  const m=make('bulb',24), raw=m.positions.slice(), step=2*1.35/24;
+  const smooth=polishSurface(m.positions,m.indices,3,step,1.35);
+  assert.deepEqual(m.positions,raw);
+  assert.ok(smooth.some((v,i)=>v!==raw[i]));
+  for(let i=0;i<raw.length;i+=3)assert.ok(Math.hypot(smooth[i]-raw[i],smooth[i+1]-raw[i+1],smooth[i+2]-raw[i+2])<=step*.8+1e-6);
+  assert.ok(smooth.every(Number.isFinite));
+});

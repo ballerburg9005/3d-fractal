@@ -30,6 +30,7 @@
       <div class="input-row"><label for="bounds">Half extent</label><output id="bounds-val"></output><input type="range" id="bounds" min=".5" max="5" step=".01"></div>
       <div class="input-row" id="refine-row"><label for="refine">Edge refinement</label><output id="refine-val"></output><input type="range" id="refine" min="0" max="8" step="1"></div>
       <div class="input-row" id="iso-row"><label for="iso">Surface offset</label><output id="iso-val"></output><input type="range" id="iso" min="-.1" max=".1" step=".005" value="0"></div>
+      <div class="input-row"><label for="polish" title="Bounded Taubin smoothing after tessellation; raw point data is retained.">Mesh polish</label><output id="polish-val"></output><input type="range" id="polish" min="0" max="6" step="1" value="2"></div>
       <p class="hint" id="gridhint"></p>
     </section>
     <div class="actions">

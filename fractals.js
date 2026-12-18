@@ -118,5 +118,5 @@ export function makeField(options) {
 
 export function defaultOptions(id='bulb'){
   const p=getPreset(id);
-  return {id:p.id,iterations:p.iterations,power:p.power,detail:p.detail,bounds:p.bounds,resolution:96,refine:p.escape?4:0,iso:0};
+  return {id:p.id,iterations:p.iterations,power:p.power,detail:p.detail,bounds:p.bounds,resolution:96,refine:p.escape?4:0,iso:0,polish:p.escape?2:0};
 }

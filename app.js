@@ -3,7 +3,7 @@ import {Viewer} from './viewer.js';
 import {toGLB,toOBJ,toSTL,toPLY,download} from './exporters.js';
 const $=id=>document.getElementById(id), all=s=>Array.from(document.querySelectorAll(s));
 const fmt=new Intl.NumberFormat();
-const keys=['iterations','power','detail','resolution','bounds','refine','iso'];
+const keys=['iterations','power','detail','resolution','bounds','refine','iso','polish'];
 let viewer,worker=null,request=0,busy=false,result=null,generated=null,generatedSeconds=0,mode='mesh',color=[.278,.62,.565];
 const colorFromHex=s=>[1,3,5].map(i=>parseInt(s.slice(i,i+2),16)/255);
 const initialId=new URLSearchParams(location.search).get('fractal')||'bulb';
@@ -29,7 +29,7 @@ function configure(id,values=null){
   updateLabels();
 }
 function updateLabels(){
-  const o=options(),digits={iterations:0,power:2,detail:3,resolution:0,bounds:2,refine:0,iso:3};
+  const o=options(),digits={iterations:0,power:2,detail:3,resolution:0,bounds:2,refine:0,iso:3,polish:0};
   for(const k of keys)$(k+'-val').textContent=k==='resolution'?o[k]+'³':String(Number(o[k].toFixed(digits[k])));
   $('gridhint').textContent=fmt.format((o.resolution+1)**3)+' lattice samples · '+(2*o.bounds/o.resolution).toFixed(4)+' unit spacing';
   all('[data-resolution]').forEach(b=>b.classList.toggle('active',Number(b.dataset.resolution)===o.resolution));
@@ -128,7 +128,7 @@ all('[data-export]').forEach(b=>b.onclick=async()=>{
     else if(type==='obj')download(name+'.obj',toOBJ(result),'text/plain');
     else if(type==='stl')download(name+'.stl',toSTL(result));
     else if(type==='ply')download(name+'.ply',toPLY(result));
-    else if(type==='points')download(name+'-points.ply',toPLY(result,true));
+    else if(type==='points')download(name+'-points.ply',toPLY({...result,positions:result.pointPositions||result.positions},true));
     else download(name+'.json',JSON.stringify({version:1,...generated,color:$('custom-color').value},null,2),'application/json');
     status.textContent='Download requested.';
   }catch(e){status.textContent='Export failed: '+e.message;}
@@ -137,7 +137,7 @@ $('import-preset').onchange=async e=>{
   const file=e.target.files[0];if(!file)return;
   try{
     const o=JSON.parse(await file.text());
-    if(o.version!==1||!presets.some(p=>p.id===o.id)||keys.some(k=>typeof o[k]!=='number'||!Number.isFinite(o[k])))throw new Error('Invalid fractal preset.');
+    if(o.version!==1||!presets.some(p=>p.id===o.id)||keys.filter(k=>k!=='polish').some(k=>typeof o[k]!=='number'||!Number.isFinite(o[k])))throw new Error('Invalid fractal preset.');
     configure(o.id,o);if(/^#[0-9a-f]{6}$/i.test(o.color))changeColor(o.color);
     $('dirty').textContent='Preset loaded — regenerate to apply.';
     $('export-status').textContent='Preset loaded.';

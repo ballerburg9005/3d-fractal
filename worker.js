@@ -1,9 +1,10 @@
 import {makeField} from './fractals.js';
-import {sampleField,extractSurface} from './mesher.js';
+import {sampleField,extractSurface,polishSurface,calculateNormals} from './mesher.js';
 let cachedGrid=null, cachedKey='';
 self.onmessage=({data})=>{
   const {options,mesh,request}=data, start=performance.now();
-  const key=JSON.stringify(options);
+  const {polish,refine,...fieldOptions}=options;
+  const key=JSON.stringify(fieldOptions);
   let last=0;
   const progress=(stage,value)=>{
     const now=performance.now();
@@ -14,6 +15,14 @@ self.onmessage=({data})=>{
       cachedGrid=null;cachedGrid=sampleField(makeField(options),options,v=>progress('Sampling lattice',v));cachedKey=key;
     }else progress('Reusing sampled lattice',1);
     const result=extractSurface(cachedGrid,{mesh,refine:options.refine},v=>progress(mesh?'Tessellating surface':'Extracting surface points',v));
-    self.postMessage({request,type:'result',result,elapsed:(performance.now()-start)/1000,mesh},[result.positions.buffer,result.normals.buffer,result.indices.buffer]);
+    const transfers=[result.positions.buffer,result.indices.buffer];
+    if(mesh&&polish>0&&result.indices.length){
+      result.pointPositions=result.positions;
+      result.positions=polishSurface(result.pointPositions,result.indices,polish,cachedGrid.step,cachedGrid.size,v=>progress('Polishing mesh',v));
+      result.normals=calculateNormals(result.positions,result.indices);
+      transfers.push(result.positions.buffer);
+    }
+    transfers.push(result.normals.buffer);
+    self.postMessage({request,type:'result',result,elapsed:(performance.now()-start)/1000,mesh},transfers);
   }catch(e){self.postMessage({request,type:'error',message:e.message});}
 };

@@ -42,7 +42,8 @@ Depth, power, and map-specific parameters are adjustable. Surface offset shifts 
 2. Split every mixed-sign cell into six conforming tetrahedra. Locate sign changes on their edges. Optional bisection re-evaluates the original field along each edge for better placement (especially across escape discontinuities).
 3. Cache each crossing using its pair of global point IDs. Point mode displays precisely these boundary points, without constructing any faces.
 4. Tessellate each tetrahedron by the sign pattern, reusing cached crossing vertices. Set outward winding and calculate area-weighted vertex normals.
-5. Rasterize the indexed triangles using WebGL 2. The same positions and indices are sent to the export functions.
+5. Optionally apply bounded Taubin-style mesh polishing to reduce sampling artifacts while retaining the original crossing points for point rendering and PLY export. Set Mesh polish to 0 for the original unmodified positions and sharper corners.
+6. Rasterize the indexed triangles using WebGL 2. The rendered mesh positions and indices are sent to the polygon export functions; point-cloud exports retain the raw crossings.
 
 A conforming decomposition avoids mismatched diagonals between cells and allows actual tunnels and disconnected components. Unlike nearest-neighbor triangulation on a scattered XYZ cloud, it retains spatial connectivity from the original sampled field. Arbitrary unordered imported point sets are not supported by this first version.
 
@@ -60,7 +61,7 @@ Exports are based on the last completed generation, not pending slider changes. 
 
 ## Resolution and limitations
 
-A mathematical fractal has detail at arbitrary scales; a finite mesh cannot. A fine grid and more edge refinement can improve the surface, but thin features below grid spacing can disappear or fuse. Iterations change the finite approximation and do not automatically increase mesh resolution. A high grid resolution has cubic sampling cost and can use substantial memory. Generation can be canceled.
+A mathematical fractal has detail at arbitrary scales; a finite mesh cannot. Mesh polish is an approximation; it can soften fine features and does not guarantee geometric intersection-free triangles. A fine grid and more edge refinement can improve the surface, but thin features below grid spacing can disappear or fuse. Iterations change the finite approximation and do not automatically increase mesh resolution. A high grid resolution has cubic sampling cost and can use substantial memory. Generation can be canceled.
 
 For a closed mesh, leave a margin of empty space around the solid. The UI warns when solid samples reach the volume boundary. The Mandelbox is intentionally clipped. Open or pinched features, self-contact configurations, and pathological parameter choices still require mesh inspection/repair before manufacturing. This is a uniform-grid mesher, not an adaptive octree or decimator.
 

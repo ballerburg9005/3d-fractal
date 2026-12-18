@@ -32,7 +32,7 @@ void main(){
   vec3 F=normalize(V*.2+R*.6-U*.4);
   vec3 H=normalize(V+L);
   float d=max(dot(N,L),0.), f=max(dot(N,F),0.);
-  float spec=pow(max(dot(N,H),0.),45.)*.38;
+  float spec=pow(max(dot(N,H),0.),35.)*.19;
   float rim=pow(1.-max(dot(N,V),0.),2.5)*.16;
   vec3 hemi=mix(vec3(.11,.12,.17),vec3(.31,.33,.36),N.y*.5+.5);
   vec3 albedo=baseColor*(.86+.14*sin(worldPos.y*2.4/bounds));
@@ -63,7 +63,7 @@ export class Viewer {
     this.canvas=canvas;const gl=this.gl=canvas.getContext('webgl2',{antialias:true,alpha:true,preserveDrawingBuffer:true});
     if(!gl)throw new Error('WebGL 2 is unavailable. Try a modern browser with hardware acceleration enabled.');
     this.p=program(gl);this.u={};for(const k of ['projection','view','eye','baseColor','style','pointSize','bounds'])this.u[k]=gl.getUniformLocation(this.p,k);
-    this.vao=gl.createVertexArray();this.buffers=Array.from({length:4},()=>gl.createBuffer());
+    this.vao=gl.createVertexArray();this.buffers=Array.from({length:5},()=>gl.createBuffer());
     this.color=[.24,.64,.58];this.mode='mesh';this.pointSize=2.2;this.auto=false;this.bounds=1.35;this.radius=1.3;this.yaw=.63;this.pitch=.25;this.distance=4.8;this.target=[0,0,0];this.count=0;this.numIndices=0;this.wireCount=0;this.result=null;
     this.attachEvents();new ResizeObserver(()=>this.draw()).observe(canvas);
     this.last=0;const tick=t=>{if(this.auto){this.yaw+=Math.min(t-this.last,50)*.0003;this.draw();}this.last=t;requestAnimationFrame(tick);};requestAnimationFrame(tick);
@@ -105,6 +105,7 @@ export class Viewer {
     if(result.normals.length){gl.bindBuffer(gl.ARRAY_BUFFER,this.buffers[1]);gl.bufferData(gl.ARRAY_BUFFER,result.normals,gl.STATIC_DRAW);gl.enableVertexAttribArray(1);gl.vertexAttribPointer(1,3,gl.FLOAT,false,0,0);}
     else{gl.disableVertexAttribArray(1);gl.vertexAttrib3f(1,0,1,0);}
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,this.buffers[2]);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,result.indices,gl.STATIC_DRAW);
+    if(result.pointPositions){gl.bindBuffer(gl.ARRAY_BUFFER,this.buffers[4]);gl.bufferData(gl.ARRAY_BUFFER,result.pointPositions,gl.STATIC_DRAW);}
     if(fit)this.fit();else this.draw();
   }
   draw(){
@@ -116,6 +117,7 @@ export class Viewer {
     const eye=[Math.sin(this.yaw)*Math.cos(this.pitch)*this.distance,Math.sin(this.pitch)*this.distance,Math.cos(this.yaw)*Math.cos(this.pitch)*this.distance].map((v,i)=>v+this.target[i]);
     gl.uniformMatrix4fv(u.projection,false,perspective(w/h,Math.max(.0001,this.radius*.005),Math.max(this.radius*100,this.distance+this.radius*5)));
     gl.uniformMatrix4fv(u.view,false,lookAt(eye,this.target));gl.uniform3fv(u.eye,eye);gl.uniform3fv(u.baseColor,this.color);gl.uniform1f(u.bounds,this.bounds);
+    gl.bindBuffer(gl.ARRAY_BUFFER,this.mode==='points'&&this.result.pointPositions?this.buffers[4]:this.buffers[0]);gl.vertexAttribPointer(0,3,gl.FLOAT,false,0,0);
     if(this.mode==='points'||!this.numIndices){gl.uniform1i(u.style,1);gl.uniform1f(u.pointSize,this.pointSize*dpr);gl.drawArrays(gl.POINTS,0,this.count);}
     else if(this.mode==='wire'){
       if(!this.wireCount){
