@@ -8,6 +8,7 @@ let viewer,worker=null,request=0,busy=false,sequenceBusy=false,result=null,gener
 let pending=null,lastOptions=null,requestedMode='mesh',frames=[],sequenceInfo=null,playTimer=null;
 const colorFromHex=s=>[1,3,5].map(i=>parseInt(s.slice(i,i+2),16)/255);
 const initialId=new URLSearchParams(location.search).get('fractal')||'bulb';
+const equivalent=(a,b)=>Object.keys(a).every(k=>typeof a[k]==='number'?Math.abs(a[k]-b[k])<.00051:a[k]===b[k]);
 for(const p of presets){const opt=document.createElement('option');opt.value=p.id;opt.textContent=p.name;$('fractal').append(opt);}
 function options(){
   const o={id:$('fractal').value};for(const k of keys)o[k]=Number($(k).value);
@@ -45,7 +46,7 @@ function updateLabels(){
   $('adaptive-row').hidden=!p.escape||o.fieldMode==='escape';
   $('gridhint').textContent=fmt.format((o.resolution+1)**3)+' grid locations · '+(2*o.bounds/o.resolution).toFixed(4)+' unit spacing'+(o.resolution>=384?' · may take minutes':'');
   all('[data-resolution]').forEach(b=>b.classList.toggle('active',Number(b.dataset.resolution)===o.resolution));
-  $('dirty').textContent=generated&&JSON.stringify(o)!==JSON.stringify(generated)?'Settings changed — regenerate to apply.':'';
+  $('dirty').textContent=generated&&!equivalent(o,generated)?'Settings changed — regenerate to apply.':'';
 }
 function updateButtons(){
   $('sample').disabled=busy||!viewer;$('generate').disabled=busy||!viewer;$('cancel').hidden=!busy;
@@ -135,7 +136,7 @@ function showFrame(i,fit=false){
   const f=frames[i];if(!f)return;
   const w=f.options.detail;
   $('slice-scrub').value=i;$('slice-position').textContent=w.toFixed(3);$('slice-frame').textContent=(i+1)+' / '+frames.length;
-  $('detail').value=w;present(f.result,f.options,NaN,mode==='points'?'points':'mesh',fit);
+  $('detail').value=w;present(f.result,f.options,NaN,mode,fit);
 }
 function changeColor(hex,solid=true){
   color=colorFromHex(hex);$('custom-color').value=hex;
@@ -211,6 +212,6 @@ $('import-preset').onchange=async e=>{
   }catch(err){$('export-status').textContent='Could not load preset: '+err.message;}
   e.target.value='';
 };
-configure(initialId);
+configure(initialId);$('view-title').textContent=getPreset(initialId).name;
 try{viewer=new Viewer($('viewport'));changeColor('#479e90',false);run(true);}
 catch(e){fail(e.message);$('empty').hidden=false;$('empty').textContent='Could not initialize the 3D viewer.';}

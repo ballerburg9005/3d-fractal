@@ -141,3 +141,22 @@ test('dimension, orbit, and escape colors are distinct; GLB and PLY retain verte
   assert.equal(doc.accessors[3].count,m.positions.length/3);
   const ply=toPLY({...m,colors});assert.ok(new TextDecoder().decode(ply.subarray(0,400)).includes('property uchar red'));
 });
+
+test('4D cache generates distinct transferable meshes and includes empty endpoint slices',async()=>{
+  const frames=[];let done;
+  globalThis.self={postMessage(d,transfer){
+    if(d.type==='error')throw Error(d.message);
+    if(d.type==='frame')frames.push(structuredClone(d,{transfer}));
+    if(d.type==='sequenceDone')done=d;
+  }};
+  try{
+    await import('../worker.js');
+    self.onmessage({data:{request:1,options:defaultOptions('quaternion'),mesh:true,
+      sequence:{min:-1.6,max:1.6,frames:9,resolution:24}}});
+    assert.equal(frames.length,9);assert.ok(done.bytes>0);
+    assert.equal(frames[0].options.detail,-1.6);assert.equal(frames[8].options.detail,1.6);
+    assert.equal(frames[0].result.indices.length,0);assert.equal(frames[8].result.indices.length,0);
+    assert.ok(frames[4].result.indices.length>0);
+    assert.notEqual(frames[4].result.indices.length,frames[5].result.indices.length);
+  }finally{delete globalThis.self;}
+});
