@@ -221,3 +221,43 @@ test('GPU orbit bytes are consumed without CPU orbit recalculation',()=>{
   const attrs=makeAttributes(result,counts,countsN,o,()=>{throw Error('CPU orbit should not run');},()=>{},bytes);
   for(let i=0;i<result.positions.length/3;i++){assert.equal(attrs[3*i+1],bytes[2*i]);assert.equal(attrs[3*i+2],bytes[2*i+1]);}
 });
+
+function componentCount(result){
+  const n=result.positions.length/3,parent=new Int32Array(n);
+  for(let i=0;i<n;i++)parent[i]=i;
+  function find(a){while(parent[a]!==a){parent[a]=parent[parent[a]];a=parent[a];}return a;}
+  function union(a,b){a=find(a);b=find(b);if(a!==b)parent[a]=b;}
+  for(let i=0;i<result.indices.length;i+=3){union(result.indices[i],result.indices[i+1]);union(result.indices[i],result.indices[i+2]);}
+  let count=0;for(let i=0;i<n;i++)if(find(i)===i)count++;
+  return count;
+}
+
+test('print collection defaults produce one connected closed mesh at 64 and 128 cubed',()=>{
+  for(const p of presets.filter(p=>p.print))for(const resolution of [64,128]){
+    const o={...defaultOptions(p.id),resolution},m=contourCubes(makeField(o),o).result,t=topology(m);
+    assert.ok(m.indices.length,p.id);
+    assert.equal(m.boundaryInside,0,p.id+' clipped sampling bounds');
+    assert.equal(componentCount(m),1,p.id+' connected mesh at '+resolution);
+    assert.equal(t.boundary,0,p.id+' boundary');
+    assert.equal(t.nonmanifold,0,p.id+' nonmanifold');
+    assert.equal(t.inconsistent,0,p.id+' winding');
+    assert.ok(t.volume>0,p.id+' volume');
+  }
+});
+
+test('print STL has requested longest side in millimeter coordinates, Z-up and on bed',async()=>{
+  const {toPrintSTL}=await import('../exporters.js');
+  const m=cube('coral',40,{adaptive:false});
+  const before=m.positions.slice();
+  const stl=toPrintSTL(m,137),v=new DataView(stl),lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
+  for(let i=0;i<m.indices.length/3;i++){
+    const base=84+i*50+12;
+    for(let j=0;j<3;j++)for(let axis=0;axis<3;axis++){
+      const x=v.getFloat32(base+12*j+4*axis,true);lo[axis]=Math.min(lo[axis],x);hi[axis]=Math.max(hi[axis],x);
+    }
+  }
+  assert.ok(Math.abs(Math.max(...hi.map((k,i)=>k-lo[i]))-137)<1e-4);
+  assert.equal(lo[2],0);
+  assert.ok(Math.abs(hi[0]+lo[0])<1e-4);assert.ok(Math.abs(hi[1]+lo[1])<1e-4);
+  assert.deepEqual(m.positions,before);assert.equal(v.getUint32(80,true),m.indices.length/3);
+});

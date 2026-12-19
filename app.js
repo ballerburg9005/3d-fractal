@@ -1,7 +1,7 @@
-import {presets,getPreset,defaultOptions} from './fractals.js?v=5';
-import {Viewer} from './viewer.js?v=5';
-import {colorize,paletteColor} from './colors.js?v=5';
-import {toGLB,toOBJ,toSTL,toPLY,download} from './exporters.js?v=5';
+import {presets,getPreset,defaultOptions} from './fractals.js?v=6';
+import {Viewer} from './viewer.js?v=6';
+import {colorize,paletteColor} from './colors.js?v=6';
+import {toGLB,toOBJ,toPrintSTL,toPLY,download} from './exporters.js?v=6';
 const $=id=>document.getElementById(id),all=s=>Array.from(document.querySelectorAll(s)),fmt=new Intl.NumberFormat();
 const keys=['iterations','power','detail','resolution','bounds','refine','iso','polish'];
 let viewer,worker=null,request=0,busy=false,sequenceBusy=false,result=null,generated=null,generatedSeconds=0,mode='mesh',color=[.278,.62,.565];
@@ -9,7 +9,14 @@ let pending=null,lastOptions=null,requestedMode='mesh',frames=[],sequenceInfo=nu
 const colorFromHex=s=>[1,3,5].map(i=>parseInt(s.slice(i,i+2),16)/255);
 const initialId=new URLSearchParams(location.search).get('fractal')||'bulb';
 const equivalent=(a,b)=>Object.keys(a).every(k=>typeof a[k]==='number'?Math.abs(a[k]-b[k])<.00051:a[k]===b[k]);
-for(const p of presets){const opt=document.createElement('option');opt.value=p.id;opt.textContent=p.name;$('fractal').append(opt);}
+for(const [label,items] of [
+  ['Escape-time fractals',presets.filter(p=>p.escape)],
+  ['3D-printing collection',presets.filter(p=>p.print)],
+  ['Classic geometric fractals',presets.filter(p=>!p.escape&&!p.print)]]){
+  const group=document.createElement('optgroup');group.label=label;
+  for(const p of items){const opt=document.createElement('option');opt.value=p.id;opt.textContent=p.name;group.append(opt);}
+  $('fractal').append(group);
+}
 function options(){
   const o={id:$('fractal').value};for(const k of keys)o[k]=Number($(k).value);
   o.fieldMode=$('field-mode').value;o.adaptive=$('adaptive').checked;o.backend=$('backend').value;return o;
@@ -18,18 +25,20 @@ function range(k,min,max,step){const node=$(k);node.min=min;node.max=max;node.st
 function configure(id,values=null){
   const p=getPreset(id),o={...defaultOptions(p.id),...values,id:p.id};
   $('fractal').value=p.id;$('description').textContent=p.description;
+  $('print-hint').hidden=!p.printHint;$('print-hint').textContent=p.printHint||'';
   $('iteration-row').hidden=p.id==='sphere';
   $('power-row').hidden=!p.powerLabel;$('power-label').textContent=p.powerLabel||'Power';
   $('detail-row').hidden=!p.detailLabel;$('detail-label').textContent=p.detailLabel||'Parameter';
-  $('refine-row').hidden=!p.escape;
+  $('refine-row').hidden=!p.escape&&!p.print;
   $('field-mode-row').hidden=!p.escape;
   $('slice-settings').hidden=p.id!=='quaternion';
   $('slice-player').hidden=p.id!=='quaternion'||!sequenceInfo;
   if(p.escape)range('iterations',3,48,1);
-  else range('iterations',1,p.id==='tetra'?7:p.id==='menger'||p.id==='cross'?5:1,1);
+  else range('iterations',1,p.maxDepth??(p.id==='tetra'?7:p.id==='menger'||p.id==='cross'?5:1),1);
   if(p.id==='box'){range('power',-2.6,-1.1,.05);range('detail',.6,4.5,.05);}
   else{range('power',2,16,.1);
-    if(p.id==='tetra'||p.id==='cross')range('detail',0,.06,.001);
+    if(p.detailRange)range('detail',...p.detailRange);
+    else if(p.id==='tetra'||p.id==='cross')range('detail',0,.06,.001);
     else if(p.id==='quaternion')range('detail',-2,2,.001);
     else range('detail',-.85,.85,.01);
   }
@@ -96,7 +105,7 @@ function present(r,o,elapsed,next='mesh',forceFit=false){
   updateColorAvailability();updateLabels();updateButtons();
 }
 function createWorker(){
-  worker=new Worker(new URL('./worker.js?v=5',import.meta.url),{type:'module'});
+  worker=new Worker(new URL('./worker.js?v=6',import.meta.url),{type:'module'});
   worker.onmessage=({data})=>{
     if(data.request!==request)return;
     if(data.type==='progress'){
@@ -210,7 +219,7 @@ all('[data-export]').forEach(b=>b.onclick=async()=>{
     const cm=$('color-mode').value,pal=$('palette').value,colors=colorize(result,cm,pal);
     if(type==='glb')download(name+'.glb',toGLB({...result,colors},colors?[1,1,1]:color),'model/gltf-binary');
     else if(type==='obj')download(name+'.obj',toOBJ(result),'text/plain');
-    else if(type==='stl')download(name+'.stl',toSTL(result));
+    else if(type==='stl'){const mm=Number($('print-size').value);if(!Number.isFinite(mm)||mm<1||mm>2000)throw Error('Choose an STL size between 1 and 2000 mm.');download(name+'-'+mm+'mm.stl',toPrintSTL(result,mm));}
     else if(type==='ply')download(name+'.ply',toPLY({...result,colors}));
     else if(type==='points')download(name+'-points.ply',toPLY({...result,positions:result.pointPositions||result.positions,colors:colorize(result,cm,pal,true)},true));
     else download(name+'.json',JSON.stringify({version:2,...generated,color:$('custom-color').value,colorMode:cm,palette:pal},null,2),'application/json');

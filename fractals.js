@@ -8,8 +8,16 @@ export const presets = [
   { id:'menger', name:'Menger sponge', label:'Recursive cubic subtraction', bounds:1.18, iterations:3, power:0, detail:0, description:'A finite-depth sponge of recursively carved square tunnels.' },
   { id:'tetra', name:'Sierpiński tetrahedron', label:'Tetrahedral IFS', bounds:1.22, iterations:4, power:0, detail:0.018, detailLabel:'Thickness', description:'A union of recursively shrunken tetrahedra with adjustable contact thickness.' },
   { id:'cross', name:'Vicsek cross', label:'Recursive cross IFS', bounds:1.18, iterations:3, power:0, detail:0.008, detailLabel:'Thickness', description:'A seven-copy axis-aligned three-dimensional Vicsek cross.' },
+  { id:'sphereflake', name:'Sphereflake sculpture', label:'Recursive sphere clusters', bounds:1.24, iterations:3, power:0, detail:0.52, detailLabel:'Lobe radius', detailRange:[.47,.59,.01], maxDepth:5, resolution:128, refine:2, print:true, description:'Overlapping spherical lobes repeat at smaller scales, with a compact flat pedestal.', printHint:'Round ornamental form. Use supports underneath overhanging lobes.' },
+  { id:'coral', name:'Fractal coral tree', label:'3D branching capsules', bounds:1.25, iterations:4, power:0, detail:0.145, detailLabel:'Branch thickness', detailRange:[.10,.23,.005], maxDepth:7, resolution:128, refine:2, print:true, description:'A recursive branching tree with alternating branch planes, rounded joints and a flat circular base.', printHint:'Keep branches thick enough at your final scale; supports may be needed under the outer tips.' },
+  { id:'gyroid', name:'Fractal gyroid block', label:'Multiscale periodic labyrinth', bounds:1.15, iterations:3, power:0, detail:0.48, detailLabel:'Solid fraction', detailRange:[.12,.65,.01], maxDepth:5, resolution:128, refine:3, print:true, description:'A three-dimensional gyroid labyrinth modulated by increasingly fine octaves, on a solid flat base.', printHint:'A porous open structure. Choose higher solid fraction for sturdier connections and inspect the slicer preview.' },
+  { id:'cage', name:'Recursive cube cage', label:'Nested rounded struts', bounds:1.18, iterations:2, power:0, detail:0.13, detailLabel:'Strut radius', detailRange:[.08,.2,.005], maxDepth:4, resolution:128, refine:2, print:true, description:'A hierarchy of corner cubes joined by overlapping rounded frame members.', printHint:'Flat-bottomed frame; lower depths and thicker struts work best for FDM. Horizontal spans may need supports.' },
+  { id:'rosette', name:'Twisted fractal rosette', label:'Multiscale harmonic relief', bounds:1.24, iterations:3, power:0, detail:0.40, detailLabel:'Twist (turns)', detailRange:[-1,1,.025], maxDepth:7, resolution:128, refine:3, print:true, description:'A solid ornamental tower with increasingly fine, self-similar radial flutes winding around its height.', printHint:'One solid body with a wide flat foot; a good starting choice for FDM, including low-support prints.' },
+  { id:'crystal', name:'Octahedral fractal crystal', label:'Six-copy octahedral IFS', bounds:1.20, iterations:3, power:0, detail:0.044, detailLabel:'Contact thickness', detailRange:[.018,.09,.002], maxDepth:5, resolution:128, refine:2, print:true, description:'Six recursively shrunken octahedra form an angular crystal cluster with deliberately thickened contacts.', printHint:'Faceted ornament. Increase contact thickness and use supports if printing the pointy overhangs.' },
   { id:'sphere', name:'Sphere (reference)', label:'Analytic test surface', bounds:1.25, iterations:1, power:0, detail:0, description:'A non-fractal reference for checking surface extraction and normals.' },
 ];
+// Shader numeric IDs are stable, independent of the menu ordering.
+export const fieldKinds=['bulb','julia','box','ship','quaternion','menger','tetra','cross','sphere','sphereflake','coral','gyroid','cage','rosette','crystal'];
 export const getPreset = id => presets.find(p => p.id === id) || presets[0];
 const boxDistance = (x,y,z,r) => {
   const a=Math.abs(x)-r,b=Math.abs(y)-r,c=Math.abs(z)-r;
@@ -22,6 +30,76 @@ export function makeField(options) {
   const p=getPreset(options.id);
   const {id}=p;
   const iterations=options.iterations ?? p.iterations, power=options.power ?? p.power, detail=options.detail ?? p.detail;
+  // Print-oriented fields are finite, closed solids, with thickness controls.
+  // Folding only into a canonical child avoids evaluating exponentially many
+  // copies. Reflections are symmetric at the fold planes.
+  if(id==='sphereflake')return (px,py,pz)=>{
+    let x=px,y=py,z=pz,s=1,d=1e3;
+    for(let i=0;i<=iterations;i++){
+      d=Math.min(d,s*(Math.hypot(x,y,z)-detail));
+      const a=Math.abs(x),b=Math.abs(y),c=Math.abs(z);
+      if(a>=b&&a>=c)x-=Math.sign(x)*.59;
+      else if(b>=c)y-=Math.sign(y)*.59;
+      else z-=Math.sign(z)*.59;
+      x/=.43;y/=.43;z/=.43;s*=.43;
+    }
+    const base=Math.max(Math.hypot(px,pz)-.33,Math.abs(py+.875)-.065);
+    return Math.max(Math.min(d,base),-py-.94);
+  };
+  if(id==='coral')return (px,py,pz)=>{
+    let x=px,y=py+.86,z=pz,s=1,d=1e3;
+    for(let i=0;i<=iterations;i++){
+      const q=y-Math.max(0,Math.min(.6,y));
+      d=Math.min(d,s*(Math.hypot(x,q,z)-detail));
+      // Alternate the branch plane at every level. The two child limbs
+      // are mirror images around x=0 in each branch's local frame.
+      x=Math.abs(x);y-=.55;
+      const u=.8191520443*x-.5735764364*y,v=.5735764364*x+.8191520443*y;
+      x=z/.65;y=v/.65;z=-u/.65;s*=.65;
+    }
+    const base=Math.max(Math.hypot(px,pz)-.32,Math.abs(py+.91)-.075);
+    return Math.max(Math.min(d,base),-py-.985);
+  };
+  if(id==='gyroid')return (x,y,z)=>{
+    let g=0,k=5.6,amp=1;
+    for(let i=0;i<iterations;i++){
+      const a=x*k,b=y*k,c=z*k;
+      g+=amp*(Math.sin(a)*Math.cos(b)+Math.sin(b)*Math.cos(c)+Math.sin(c)*Math.cos(a));
+      k*=2;amp*=.32;
+    }
+    const box=boxDistance(x,y,z,.9);
+    const base=Math.max(Math.max(Math.abs(x),Math.abs(z))-.9,Math.abs(y+.835)-.065);
+    return Math.min(Math.max(box,(g-detail)/5.6),base);
+  };
+  if(id==='cage')return (px,py,pz)=>{
+    let x=px,y=py,z=pz,s=1,d=1e3;
+    for(let i=0;i<=iterations;i++){
+      const a=Math.abs(x)-.8,b=Math.abs(y)-.8,c=Math.abs(z)-.8;
+      const m=Math.min(Math.hypot(Math.max(a,0),b,c),Math.hypot(a,Math.max(b,0),c),Math.hypot(a,b,Math.max(c,0)));
+      d=Math.min(d,s*(m-detail));
+      x=2*(Math.abs(x)-.4);y=2*(Math.abs(y)-.4);z=2*(Math.abs(z)-.4);s*=.5;
+    }
+    return Math.max(d,-py-(.8+.55*detail));
+  };
+  if(id==='rosette')return (x,y,z)=>{
+    const a=Math.atan2(z,x)+detail*Math.PI*(y+.9)/.9;
+    let r=.64+.12*Math.cos(Math.PI*y/.9),amp=.15,f=6;
+    for(let i=0;i<iterations;i++){
+      r+=amp*Math.cos(f*a);amp*=.42;f*=2;
+    }
+    return Math.max(Math.hypot(x,z)-r,Math.abs(y)-.9);
+  };
+  if(id==='crystal')return (px,py,pz)=>{
+    let x=px,y=py,z=pz,s=1;
+    for(let i=0;i<iterations;i++){
+      const a=Math.abs(x),b=Math.abs(y),c=Math.abs(z);
+      if(a>=b&&a>=c)x=2*x-(x>=0?1:-1),y*=2,z*=2;
+      else if(b>=c)y=2*y-(y>=0?1:-1),x*=2,z*=2;
+      else z=2*z-(z>=0?1:-1),x*=2,y*=2;
+      s*=2;
+    }
+    return Math.max((Math.abs(x)+Math.abs(y)+Math.abs(z)-1)/(Math.sqrt(3)*s)-detail,-py-.94);
+  };
   if(id==='sphere') return (x,y,z)=>Math.hypot(x,y,z)-1;
   if(id==='bulb'||id==='julia'||id==='ship') {
     const julia=id==='julia', ship=id==='ship', n=Math.max(2,power), bail=4;
@@ -118,5 +196,5 @@ export function makeField(options) {
 
 export function defaultOptions(id='bulb'){
   const p=getPreset(id);
-  return {id:p.id,iterations:p.iterations,power:p.power,detail:p.detail,bounds:p.bounds,resolution:p.escape?128:96,refine:p.escape?5:0,iso:p.escape?.35:0,polish:p.escape?1:0,fieldMode:'distance',adaptive:p.escape,backend:'auto'};
+  return {id:p.id,iterations:p.iterations,power:p.power,detail:p.detail,bounds:p.bounds,resolution:p.resolution??(p.escape?128:96),refine:p.refine??(p.escape?5:0),iso:p.escape?.35:0,polish:p.polish??(p.escape?1:0),fieldMode:'distance',adaptive:p.escape,backend:'auto'};
 }

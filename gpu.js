@@ -1,7 +1,7 @@
 // WebGPU numerical backend. Sample slabs with a one-plane halo; refine
 // only crossing axis edges in a second parallel compute pass. The CPU
 // contourer still owns topology, winding, vertex welding and export.
-const kinds=['bulb','julia','box','ship','quaternion','menger','tetra','cross','sphere'];
+import {fieldKinds as kinds} from './fractals.js?v=6';
 export const shader = /* wgsl */ `
 struct Params {
   n:u32, z0:u32, planes:u32, kind:u32,
@@ -51,6 +51,70 @@ fn field(pos:vec3f)->f32 {
       v=(v-shift)*3.0;s*=3.0;
     }
     return boxDist(v,1.0)/s-p.detail;
+  }
+  if(p.kind==9u){
+    var v=pos;var s=1.0;var d=1e3;
+    for(var i=0u;i<=p.iterations;i++){
+      d=min(d,s*(length(v)-p.detail));
+      let a=abs(v);
+      if(a.x>=a.y&&a.x>=a.z){v.x-=sign(v.x)*0.59;}
+      else if(a.y>=a.z){v.y-=sign(v.y)*0.59;}
+      else{v.z-=sign(v.z)*0.59;}
+      v/=0.43;s*=0.43;
+    }
+    let foot=max(length(pos.xz)-0.33,abs(pos.y+0.875)-0.065);
+    return max(min(d,foot),-pos.y-0.94);
+  }
+  if(p.kind==10u){
+    var v=pos+vec3f(0,0.86,0);var s=1.0;var d=1e3;
+    for(var i=0u;i<=p.iterations;i++){
+      let q=v.y-clamp(v.y,0.0,0.6);
+      d=min(d,s*(length(vec3f(v.x,q,v.z))-p.detail));
+      v.x=abs(v.x);v.y-=0.55;
+      let u=0.8191520443*v.x-0.5735764364*v.y;
+      let y=0.5735764364*v.x+0.8191520443*v.y;
+      v=vec3f(v.z,y,-u)/0.65;s*=0.65;
+    }
+    let foot=max(length(pos.xz)-0.32,abs(pos.y+0.91)-0.075);
+    return max(min(d,foot),-pos.y-0.985);
+  }
+  if(p.kind==11u){
+    var g=0.0;var k=5.6;var amp=1.0;
+    for(var i=0u;i<p.iterations;i++){
+      let v=pos*k;
+      g+=amp*(sin(v.x)*cos(v.y)+sin(v.y)*cos(v.z)+sin(v.z)*cos(v.x));
+      k*=2.0;amp*=0.32;
+    }
+    let foot=max(max(abs(pos.x),abs(pos.z))-0.9,abs(pos.y+0.835)-0.065);
+    return min(max(boxDist(pos,0.9),(g-p.detail)/5.6),foot);
+  }
+  if(p.kind==12u){
+    var v=pos;var s=1.0;var d=1e3;
+    for(var i=0u;i<=p.iterations;i++){
+      let a=abs(v)-vec3f(0.8);
+      let m=min(min(length(vec3f(max(a.x,0.0),a.y,a.z)),length(vec3f(a.x,max(a.y,0.0),a.z))),length(vec3f(a.x,a.y,max(a.z,0.0))));
+      d=min(d,s*(m-p.detail));v=2.0*(abs(v)-vec3f(0.4));s*=0.5;
+    }
+    return max(d,-pos.y-(0.8+0.55*p.detail));
+  }
+  if(p.kind==13u){
+    var a=0.0;if(pos.x!=0.0||pos.z!=0.0){a=atan2(pos.z,pos.x);}
+    a+=p.detail*3.14159265359*(pos.y+0.9)/0.9;
+    var r=0.64+0.12*cos(3.14159265359*pos.y/0.9);var amp=0.15;var f=6.0;
+    for(var i=0u;i<p.iterations;i++){r+=amp*cos(f*a);amp*=0.42;f*=2.0;}
+    return max(length(pos.xz)-r,abs(pos.y)-0.9);
+  }
+  if(p.kind==14u){
+    var v=pos;var s=1.0;
+    for(var i=0u;i<p.iterations;i++){
+      let a=abs(v);var shift=vec3f(0.0);
+      if(a.x>=a.y&&a.x>=a.z){shift.x=select(-1.0,1.0,v.x>=0.0);}
+      else if(a.y>=a.z){shift.y=select(-1.0,1.0,v.y>=0.0);}
+      else{shift.z=select(-1.0,1.0,v.z>=0.0);}
+      v=2.0*v-shift;s*=2.0;
+    }
+    let a=abs(v);
+    return max((a.x+a.y+a.z-1.0)/(sqrt(3.0)*s)-p.detail,-pos.y-0.94);
   }
   let julia=p.kind==1u;let box=p.kind==2u;let ship=p.kind==3u;let quat=p.kind==4u;
   let power=max(2.0,p.power);let bail=select(4.0,12.0,box);

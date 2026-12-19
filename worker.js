@@ -1,9 +1,9 @@
-import {makeDistanceField} from './distance.js?v=5';
-import {contourCubes,contourGpu} from './cubes.js?v=5';
-import {polishSurface,calculateNormals} from './mesher.js?v=5';
-import {makeAttributes} from './colors.js?v=5';
-import {createGpuSampler} from './gpu.js?v=5';
-import {createWebGLSampler,measureWebGLOrbits} from './webgl-compute.js?v=5';
+import {makeDistanceField} from './distance.js?v=6';
+import {contourCubes,contourGpu} from './cubes.js?v=6';
+import {polishSurface,calculateNormals} from './mesher.js?v=6';
+import {makeAttributes} from './colors.js?v=6';
+import {createGpuSampler} from './gpu.js?v=6';
+import {createWebGLSampler,measureWebGLOrbits} from './webgl-compute.js?v=6';
 let webgpuFailure=null,webglFailure=null;
 export async function generate(o,mesh,progress=()=>{},useGpu=true){
   const {field,orbit}=makeDistanceField(o);

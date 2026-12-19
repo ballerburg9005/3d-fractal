@@ -4,7 +4,7 @@
 // loops are triangulated with a local centroid fan, avoiding a directional
 // diagonal and keeping shared boundary edges consistent. This is a
 // face-consistent polygonizer, not the full MC33 interior ambiguity solver.
-import {calculateNormals} from './mesher.js?v=5';
+import {calculateNormals} from './mesher.js?v=6';
 const EDGES=[[0,1],[2,3],[4,5],[6,7],[0,2],[1,3],[4,6],[5,7],[0,4],[1,5],[2,6],[3,7]];
 // CCW from outside; each pair is [corners, edge numbers].
 const FACES=[

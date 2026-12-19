@@ -6,7 +6,20 @@ An interactive, dependency-free browser generator for actual point clouds and in
 
 ## Use
 
-Choose one of eight fractals (Mandelbulb, Bulb Julia, Mandelbox, Burning Bulb, Quaternion Julia, Menger sponge, Sierpiński tetrahedron, Vicsek cross) or the reference sphere. **Sample points** displays actual field crossings. **Tessellate mesh** polygonizes the same sampled field. Switch between Points, Surface and Wireframe. Left drag orbits, shift/right drag pans, scroll zooms.
+Choose a fractal from the grouped menu: five escape-time sets, the six 3D-printing models below, three classic geometric sets, or the reference sphere. **Sample points** displays actual field crossings. **Generate mesh** polygonizes the same sampled field. Both generation buttons stay in the top toolbar while settings scroll. Switch between Points, Surface and Wireframe. Left drag orbits, shift/right drag pans, scroll zooms.
+
+### 3D-printing collection (version 6)
+
+Six additional adjustable solid fields, with print-oriented defaults:
+
+- Sphereflake sculpture – rounded recursive spherical lobes, overlapping connections and a flat round pedestal.
+- Fractal coral tree – 3D branching rounded limbs on a flat base, with adjustable branch thickness.
+- Fractal gyroid block – multiscale periodic labyrinth with a solid base and adjustable solid fraction.
+- Recursive cube cage – nested cubes with connected rounded struts and a trimmed flat bottom.
+- Twisted fractal rosette – solid tower with multiscale fluting, twist control, and a broad flat foot.
+- Octahedral fractal crystal – six-copy octahedral IFS with adjustable contact thickness and a flattened bottom point.
+
+All use the same axis-edge tessellation and CPU/WebGPU/WebGL field equations. Default configurations are checked for closed consistent winding and connected mesh components at 64³ and 128³. Higher recursion, thin parts or coarse grids may create small separate shells or lose features; check the slicer preview and increase thickness/resolution as needed. Support requirements vary by model and printer.
 
 ### GPU acceleration (version 5)
 
@@ -54,7 +67,7 @@ Select **Quaternion Julia**, then choose the W interval, number of slices (9–1
 
 Click **GLB — Blender / glTF** and use Blender's File → Import → glTF 2.0. Vertex colors, mesh and normals are included; Blender's material preview can display the glTF material. Other export buttons:
 - OBJ: indexed vertices, triangles and normals.
-- STL: binary triangle mesh (dimensionless coordinates; scale for print).
+- STL: binary triangle mesh, scaled to the selected longest-side size (100 mm by default), rotated from viewer Y-up to slicer Z-up and placed at Z=0. STL has no inherent unit metadata; slicers normally interpret these coordinates as millimeters. GLB, OBJ and PLY retain their original coordinates.
 - PLY mesh / point cloud: binary little-endian geometry, plus RGB if using a fractal palette.
 - JSON: generator parameters and palette. Version 1 presets migrate to the new field units.
 

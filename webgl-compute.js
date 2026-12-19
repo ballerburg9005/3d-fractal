@@ -1,7 +1,7 @@
 // WebGL 2 numerical fallback. A float framebuffer is an array of numerical
 // results, not a rendered fractal image. The worker executes the same field
 // and edge root equations as the WebGPU backend using fragment shaders.
-const kinds=['bulb','julia','box','ship','quaternion','menger','tetra','cross','sphere'];
+import {fieldKinds as kinds} from './fractals.js?v=6';
 const vertex=`#version 300 es
 void main(){
   vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));
@@ -53,6 +53,67 @@ vec3 evaluate(vec3 pos,bool measure){
       v=(v-shift)*3.0;s*=3.0;
     }
     return vec3(boxDist(v,1.0)/s-detail,0.0,0.0);
+  }
+  if(kind==9){
+    vec3 v=pos;float s=1.0,d=1e3;
+    for(int i=0;i<=iterations;i++){
+      d=min(d,s*(length(v)-detail));vec3 a=abs(v);
+      if(a.x>=a.y&&a.x>=a.z)v.x-=sign(v.x)*0.59;
+      else if(a.y>=a.z)v.y-=sign(v.y)*0.59;
+      else v.z-=sign(v.z)*0.59;
+      v/=0.43;s*=0.43;
+    }
+    float foot=max(length(pos.xz)-0.33,abs(pos.y+0.875)-0.065);
+    return vec3(max(min(d,foot),-pos.y-0.94),0,0);
+  }
+  if(kind==10){
+    vec3 v=pos+vec3(0,0.86,0);float s=1.0,d=1e3;
+    for(int i=0;i<=iterations;i++){
+      float q=v.y-clamp(v.y,0.0,0.6);
+      d=min(d,s*(length(vec3(v.x,q,v.z))-detail));
+      v.x=abs(v.x);v.y-=0.55;
+      float u=0.8191520443*v.x-0.5735764364*v.y,y=0.5735764364*v.x+0.8191520443*v.y;
+      v=vec3(v.z,y,-u)/0.65;s*=0.65;
+    }
+    float foot=max(length(pos.xz)-0.32,abs(pos.y+0.91)-0.075);
+    return vec3(max(min(d,foot),-pos.y-0.985),0,0);
+  }
+  if(kind==11){
+    float g=0.0,k=5.6,amp=1.0;
+    for(int i=0;i<iterations;i++){
+      vec3 v=pos*k;g+=amp*(sin(v.x)*cos(v.y)+sin(v.y)*cos(v.z)+sin(v.z)*cos(v.x));
+      k*=2.0;amp*=0.32;
+    }
+    float foot=max(max(abs(pos.x),abs(pos.z))-0.9,abs(pos.y+0.835)-0.065);
+    return vec3(min(max(boxDist(pos,0.9),(g-detail)/5.6),foot),0,0);
+  }
+  if(kind==12){
+    vec3 v=pos;float s=1.0,d=1e3;
+    for(int i=0;i<=iterations;i++){
+      vec3 a=abs(v)-0.8;
+      float m=min(min(length(vec3(max(a.x,0.0),a.y,a.z)),length(vec3(a.x,max(a.y,0.0),a.z))),length(vec3(a.x,a.y,max(a.z,0.0))));
+      d=min(d,s*(m-detail));v=2.0*(abs(v)-0.4);s*=0.5;
+    }
+    return vec3(max(d,-pos.y-(0.8+0.55*detail)),0,0);
+  }
+  if(kind==13){
+    float a=pos.x!=0.0?atan(pos.z,pos.x):(pos.z>0.0?1.57079632679:pos.z<0.0?-1.57079632679:0.0);
+    a+=detail*3.14159265359*(pos.y+0.9)/0.9;
+    float r=0.64+0.12*cos(3.14159265359*pos.y/0.9),amp=0.15,f=6.0;
+    for(int i=0;i<iterations;i++){r+=amp*cos(f*a);amp*=0.42;f*=2.0;}
+    return vec3(max(length(pos.xz)-r,abs(pos.y)-0.9),0,0);
+  }
+  if(kind==14){
+    vec3 v=pos;float s=1.0;
+    for(int i=0;i<iterations;i++){
+      vec3 a=abs(v),shift=vec3(0.0);
+      if(a.x>=a.y&&a.x>=a.z)shift.x=(v.x>=0.0?1.0:-1.0);
+      else if(a.y>=a.z)shift.y=(v.y>=0.0?1.0:-1.0);
+      else shift.z=(v.z>=0.0?1.0:-1.0);
+      v=2.0*v-shift;s*=2.0;
+    }
+    vec3 a=abs(v);
+    return vec3(max((a.x+a.y+a.z-1.0)/(sqrt(3.0)*s)-detail,-pos.y-0.94),0,0);
   }
   bool julia=kind==1,box=kind==2,ship=kind==3,quat=kind==4;
   bool exact=exactMode==1&&!measure;
