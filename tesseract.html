@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Tesseract — 4D section lab</title>
+<link rel="stylesheet" href="./tesseract.css?v=1">
+</head>
+<body>
+<header>
+  <div><span class="kicker">4D GEOMETRY LAB</span><h1>Tesseract</h1></div>
+  <div class="head-controls"><button id="play" class="primary" aria-pressed="true">Pause rotation</button><button id="reset">Reset</button></div>
+</header>
+<main>
+  <section class="visuals">
+    <article class="panel main-panel">
+      <div class="panel-head"><div><h2>3D cross-section</h2><p>True intersection with the W plane</p></div><div class="live"><i></i><span id="status">LIVE</span></div></div>
+      <canvas id="section" aria-label="Rotating three-dimensional tesseract cross-section. Drag to orbit, scroll to zoom." tabindex="0"></canvas>
+      <div class="view-tools"><button id="fit" title="Reset camera">Reset view</button><label><input type="checkbox" id="wire" checked> Wire edges</label></div>
+      <div class="empty" id="empty" hidden>Slice is outside the tesseract</div>
+      <div class="view-caption">Drag to orbit · scroll to zoom</div>
+      <div class="stats">
+        <div><span>Vertices</span><strong id="verts">—</strong></div><div><span>Edges</span><strong id="edges">—</strong></div><div><span>Faces</span><strong id="faces">—</strong></div><div><span>Volume</span><strong id="volume">—</strong></div>
+      </div>
+    </article>
+    <article class="panel projection-panel">
+      <div class="panel-head"><div><h2>4D perspective</h2><p>Entire hypercube, projected into 3D</p></div></div>
+      <canvas id="projection" aria-label="Perspective projection of the rotating tesseract showing the cross-section points." tabindex="0"></canvas>
+      <div class="legend"><span><i class="dot near"></i>Near W</span><span><i class="dot far"></i>Far W</span><span><i class="dot cut"></i>Section</span></div>
+      <div class="projection-info"><span>W range</span><strong id="range">−1.00 … +1.00</strong></div>
+      <div class="projection-info"><span>Section math</span><strong id="compute">—</strong></div>
+      <div class="projection-info"><span>Frame rate</span><strong id="fps">—</strong></div>
+    </article>
+  </section>
+  <section class="controls panel">
+    <div class="slice-controls">
+      <div class="control-heading"><h2>Slice position</h2><strong id="wvalue">+0.00</strong></div>
+      <div class="slice-scale"><span>−2</span><span>W</span><span>+2</span></div>
+      <input id="wslice" aria-label="W slice position" type="range" min="-2" max="2" step="0.001" value="0">
+      <div class="w-band" aria-hidden="true"><div id="wspan"></div><div id="wmark"></div></div>
+      <label class="toggle"><input id="sweep" type="checkbox" checked> Sweep through W automatically</label>
+    </div>
+    <div class="rotation-controls">
+      <div class="control-heading"><h2>4D rotation planes</h2><span class="rotation-note">Drag to set angle</span></div>
+      <div class="angle"><label for="xw">X–W</label><input id="xw" type="range" min="0" max="360" step="0.1" value="20"><output id="xwa">20°</output></div>
+      <div class="angle"><label for="yw">Y–W</label><input id="yw" type="range" min="0" max="360" step="0.1" value="35"><output id="ywa">35°</output></div>
+      <div class="angle"><label for="zw">Z–W</label><input id="zw" type="range" min="0" max="360" step="0.1" value="12"><output id="zwa">12°</output></div>
+      <label class="speed" for="speed">Playback speed <input id="speed" type="range" min="0.05" max="4" step="0.05" value="1"><output id="speedval">1.0×</output></label>
+    </div>
+  </section>
+</main>
+<footer>16 vertices · 32 edges · 8 cubic cells · exact plane–edge intersections, no voxel grid</footer>
+<script type="module" src="./tesseract.js?v=1"></script>
+</body>
+</html>

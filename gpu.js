@@ -1,7 +1,7 @@
 // WebGPU numerical backend. Sample slabs with a one-plane halo; refine
 // only crossing axis edges in a second parallel compute pass. The CPU
 // contourer still owns topology, winding, vertex welding and export.
-import {fieldKinds as kinds} from './fractals.js?v=6';
+import {fieldKinds as kinds} from './fractals.js?v=7';
 export const shader = /* wgsl */ `
 struct Params {
   n:u32, z0:u32, planes:u32, kind:u32,

@@ -1,13 +1,19 @@
-import {presets,getPreset,defaultOptions} from './fractals.js?v=6';
-import {Viewer} from './viewer.js?v=6';
-import {colorize,paletteColor} from './colors.js?v=6';
-import {toGLB,toOBJ,toPrintSTL,toPLY,download} from './exporters.js?v=6';
+import {presets,getPreset,defaultOptions} from './fractals.js?v=7';
+import {Viewer} from './viewer.js?v=7';
+import {colorize,paletteColor} from './colors.js?v=7';
+import {toGLB,toOBJ,toPrintSTL,toPLY,download} from './exporters.js?v=7';
 const $=id=>document.getElementById(id),all=s=>Array.from(document.querySelectorAll(s)),fmt=new Intl.NumberFormat();
 const keys=['iterations','power','detail','resolution','bounds','refine','iso','polish'];
 let viewer,worker=null,request=0,busy=false,sequenceBusy=false,result=null,generated=null,generatedSeconds=0,mode='mesh',color=[.278,.62,.565];
 let pending=null,lastOptions=null,requestedMode='mesh',frames=[],sequenceInfo=null,playTimer=null;
 const colorFromHex=s=>[1,3,5].map(i=>parseInt(s.slice(i,i+2),16)/255);
 const initialId=new URLSearchParams(location.search).get('fractal')||'bulb';
+let sharedGrid=128;
+try{const saved=Number(localStorage.getItem('fractal-grid-resolution'));if(Number.isInteger(saved)&&saved>=32&&saved<=512&&saved%16===0)sharedGrid=saved;}catch{}
+function setSharedGrid(value){const next=Math.max(32,Math.min(512,Math.round(Number(value)/16)*16));if(!Number.isFinite(next)||next===sharedGrid)return;sharedGrid=next;try{localStorage.setItem('fractal-grid-resolution',String(sharedGrid));}catch{}}
+function sliceGrid(){return $('slice-resolution').value==='grid'?sharedGrid:Number($('slice-resolution').value);}
+function cacheHint(){if(!sequenceInfo)$('cache-info').textContent=$('slice-count').value+' frames · '+sliceGrid()+'³ per frame';}
+
 const equivalent=(a,b)=>Object.keys(a).every(k=>typeof a[k]==='number'?Math.abs(a[k]-b[k])<.00051:a[k]===b[k]);
 for(const [label,items] of [
   ['Escape-time fractals',presets.filter(p=>p.escape)],
@@ -23,7 +29,8 @@ function options(){
 }
 function range(k,min,max,step){const node=$(k);node.min=min;node.max=max;node.step=step;}
 function configure(id,values=null){
-  const p=getPreset(id),o={...defaultOptions(p.id),...values,id:p.id};
+  const p=getPreset(id),o={...defaultOptions(p.id),resolution:sharedGrid,...values,id:p.id};
+  if(values&&Number.isFinite(values.resolution))setSharedGrid(values.resolution);o.resolution=sharedGrid;
   $('fractal').value=p.id;$('description').textContent=p.description;
   $('print-hint').hidden=!p.printHint;$('print-hint').textContent=p.printHint||'';
   $('iteration-row').hidden=p.id==='sphere';
@@ -31,7 +38,7 @@ function configure(id,values=null){
   $('detail-row').hidden=!p.detailLabel;$('detail-label').textContent=p.detailLabel||'Parameter';
   $('refine-row').hidden=!p.escape&&!p.print;
   $('field-mode-row').hidden=!p.escape;
-  $('slice-settings').hidden=p.id!=='quaternion';
+  $('slice-settings').hidden=p.id!=='quaternion';$('precompute').hidden=p.id!=='quaternion';
   $('slice-player').hidden=p.id!=='quaternion'||!sequenceInfo;
   if(p.escape)range('iterations',3,48,1);
   else range('iterations',1,p.maxDepth??(p.id==='tetra'?7:p.id==='menger'||p.id==='cross'?5:1),1);
@@ -47,9 +54,10 @@ function configure(id,values=null){
   for(const k of keys)if(Number.isFinite(o[k]))$(k).value=o[k];
   if(values&&['auto','gpu','webgl','cpu'].includes(values.backend))$('backend').value=values.backend;
   $('field-mode').value=p.escape&&o.fieldMode==='escape'?'escape':'distance';$('adaptive').checked=!!o.adaptive&&p.escape;
-  updateLabels();
+  updateLabels();updateButtons();
 }
 function updateLabels(){
+  setSharedGrid($('resolution').value);cacheHint();
   const o=options(),p=getPreset(o.id),digits={iterations:0,power:2,detail:3,resolution:0,bounds:2,refine:0,iso:2,polish:0};
   for(const k of keys)$(k+'-val').textContent=k==='resolution'?o[k]+'³':String(Number(o[k].toFixed(digits[k])));
   $('iso-row').hidden=p.escape&&o.fieldMode==='escape';
@@ -61,7 +69,7 @@ function updateLabels(){
 }
 function updateButtons(){
   $('sample').disabled=busy||!viewer;$('generate').disabled=busy||!viewer;$('cancel').hidden=!busy;
-  $('precompute').disabled=busy||!viewer;$('fractal').disabled=sequenceBusy;
+  $('precompute').disabled=busy||!viewer||$('fractal').value!=='quaternion';$('fractal').disabled=sequenceBusy;
   $('play-slices').disabled=busy||!sequenceInfo;$('slice-scrub').disabled=busy||!sequenceInfo;
   $('clear-cache').disabled=busy;
   all('[data-mode]').forEach(b=>{
@@ -105,7 +113,7 @@ function present(r,o,elapsed,next='mesh',forceFit=false){
   updateColorAvailability();updateLabels();updateButtons();
 }
 function createWorker(){
-  worker=new Worker(new URL('./worker.js?v=6',import.meta.url),{type:'module'});
+  worker=new Worker(new URL('./worker.js?v=7',import.meta.url),{type:'module'});
   worker.onmessage=({data})=>{
     if(data.request!==request)return;
     if(data.type==='progress'){
@@ -119,10 +127,9 @@ function createWorker(){
     }
     if(data.type==='sequenceDone'){
       busy=false;sequenceBusy=false;$('progress').hidden=true;
-      const nearest=Math.max(0,Math.min(frames.length-1,Math.round((pending.detail-sequenceInfo.min)/(sequenceInfo.max-sequenceInfo.min)*(frames.length-1))));
+      let nearest=0;for(let i=1;i<frames.length;i++)if(Math.abs(frames[i].options.detail-pending.detail)<Math.abs(frames[nearest].options.detail-pending.detail))nearest=i;
       $('slice-player').hidden=false;$('slice-scrub').max=frames.length-1;
-      $('cache-info').textContent=frames.length+' slices · '+(data.bytes/1048576).toFixed(1)+' MiB · '+data.elapsed.toFixed(1)+' s';
-      $('resolution').value=sequenceInfo.resolution;
+      $('cache-info').textContent=frames.length+(data.truncated?' / '+sequenceInfo.frames:'')+' slices · '+(data.bytes/1048576).toFixed(1)+' MiB · '+data.elapsed.toFixed(1)+' s'+(data.truncated?' · Cache limit reached; completed slices retained.':'');
       showFrame(nearest,true);updateButtons();return;
     }
     if(data.type==='result'){
@@ -134,7 +141,7 @@ function createWorker(){
 function stopPlayback(){if(playTimer!==null){clearInterval(playTimer);playTimer=null;}$('play-slices').textContent='▶';$('play-slices').setAttribute('aria-label','Play 4D slices');}
 function clearCache(){
   stopPlayback();frames=[];sequenceInfo=null;$('slice-player').hidden=true;
-  $('cache-info').textContent=$('slice-count').value+' frames · '+$('slice-resolution').value+'³ per frame';updateButtons();
+  cacheHint();updateButtons();
 }
 function fail(message){
   if(sequenceBusy)clearCache();busy=false;sequenceBusy=false;$('progress').hidden=true;$('warning').hidden=false;$('warning').textContent=message;updateButtons();
@@ -152,7 +159,7 @@ function cancel(){
 }
 function runSequence(){
   if(busy||!viewer||$('fractal').value!=='quaternion')return;
-  const min=Number($('slice-min').value),max=Number($('slice-max').value),count=Number($('slice-count').value),resolution=Number($('slice-resolution').value);
+  const min=Number($('slice-min').value),max=Number($('slice-max').value),count=Number($('slice-count').value),resolution=sliceGrid();
   if(!(min<max&&min>=-2&&max<=2)){$('cache-info').textContent='Choose an increasing W interval inside −2 to 2.';return;}
   clearCache();if(!worker)createWorker();
   sequenceInfo={min,max,frames:count,resolution,budgetMiB:Number($('slice-budget').value)};pending=options();
@@ -194,7 +201,7 @@ $('field-mode').onchange=updateLabels;$('backend').onchange=updateLabels;$('adap
 all('[data-resolution]').forEach(b=>b.onclick=()=>{$('resolution').value=b.dataset.resolution;updateLabels();});
 $('generate').onclick=()=>run(true);$('sample').onclick=()=>run(false);$('cancel').onclick=cancel;
 $('precompute').onclick=runSequence;$('clear-cache').onclick=clearCache;
-for(const k of ['slice-count','slice-resolution','slice-budget'])$(k).onchange=()=>{if(!sequenceInfo)$('cache-info').textContent=$('slice-count').value+' frames · '+$('slice-resolution').value+'³ per frame';};
+for(const k of ['slice-count','slice-resolution','slice-budget'])$(k).onchange=cacheHint;
 $('slice-scrub').oninput=()=>{stopPlayback();showFrame(Number($('slice-scrub').value));};
 $('play-slices').onclick=()=>{
   if(playTimer!==null){stopPlayback();return;}

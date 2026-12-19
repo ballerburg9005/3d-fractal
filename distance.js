@@ -2,7 +2,7 @@
 // approximation, particularly for the non-conformal spherical power map.
 // Returned negative values classify bounded orbits; only exterior values
 // approximate distance. This is not an exact signed distance function.
-import {getPreset,makeField} from './fractals.js?v=6';
+import {getPreset,makeField} from './fractals.js?v=7';
 export function makeDistanceField(o){
   const p=getPreset(o.id), id=p.id, n=Math.max(2,o.power), I=o.iterations, d=o.detail;
   const step=2*o.bounds/o.resolution, inside=-step*.5, isJulia=id==='julia', ship=id==='ship';

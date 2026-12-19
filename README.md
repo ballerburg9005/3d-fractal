@@ -6,7 +6,7 @@ An interactive, dependency-free browser generator for actual point clouds and in
 
 ## Use
 
-Choose a fractal from the grouped menu: five escape-time sets, the six 3D-printing models below, three classic geometric sets, or the reference sphere. **Sample points** displays actual field crossings. **Generate mesh** polygonizes the same sampled field. Both generation buttons stay in the top toolbar while settings scroll. Switch between Points, Surface and Wireframe. Left drag orbits, shift/right drag pans, scroll zooms.
+Choose a fractal from the grouped menu: five escape-time sets, the six 3D-printing models below, three classic geometric sets, or the reference sphere. **Generate points** displays actual field crossings. **Tessellate mesh** polygonizes the same sampled field. Both generation buttons (and Precompute 4D when Quaternion Julia is selected) stay in the sticky top toolbar while settings scroll. Grid resolution is shared across presets and remembered locally, with infrequently used field/refinement/compute controls collapsed at the bottom. Switch between Points, Surface and Wireframe. Left drag orbits, shift/right drag pans, scroll zooms.
 
 ### 3D-printing collection (version 6)
 
@@ -61,7 +61,7 @@ All three color attributes are computed during meshing, so palette changes don't
 
 ### Explore 4D
 
-Select **Quaternion Julia**, then choose the W interval, number of slices (9–1,025) and per-slice resolution (48–512³) and press **Precompute 4D slices**. The default interval −1.6 to +1.6 includes empty ends of the chosen quaternion set. Every slice is independently tessellated in a worker. Once complete, drag the W slider or play the cache; it uploads an existing mesh without reevaluating the fractal. All frames are discrete slices, not interpolated between differing topologies. Exports apply to the currently displayed frame. The cache is local to the current browser session, capped by the selected 256 MiB–8 GiB limit (1 GiB default) for retained typed-array data, and can be cleared or canceled. Higher frame counts/resolution cost more time and memory; use 65 at 64³ first. A large GPU does not eliminate system RAM and browser process limits. The cache budget does not count transient arrays, render buffers or browser overhead; high limits can exhaust memory, and the worker stops if the next mesh exceeds the budget.
+Select **Quaternion Julia**, then choose the W interval, number of slices (9–1,025) and per-slice resolution (defaults to the shared grid; optional 48–512³ override) and press **Precompute 4D slices**. The default interval −1.6 to +1.6 includes empty ends of the chosen quaternion set. Every slice is independently tessellated in a worker. Once complete, drag the W slider or play the cache; it uploads an existing mesh without reevaluating the fractal. All frames are discrete slices, not interpolated between differing topologies. Exports apply to the currently displayed frame. The cache is local to the current browser session, capped by the selected 256 MiB–8 GiB limit (8 GiB default) for retained typed-array data, and can be cleared or canceled. Higher frame counts/resolution cost more time and memory; use 65 at 64³ for a small initial test. A large GPU does not eliminate system RAM and browser process limits. The cache budget does not count transient arrays, render buffers or browser overhead; high limits can exhaust memory, and the worker stops if the next mesh exceeds the budget, retaining all completed slices.
 
 ## Export to Blender
 
@@ -95,3 +95,7 @@ The tests check the original mesher for regression, the new cube contourer for a
 - viewer.js: rasterization, color, screen-space AO and camera
 - exporters.js: binary/text geometry
 - app.js: application and cache controls
+
+## Separate 4D geometry experiment
+
+The standalone, unlisted tesseract page is `tesseract.html` (public GitHub Pages URL, no navigation link and marked noindex). It uses exact intersections of the 32 edges of a rotated hypercube with W = slice, reconstructs convex polygon faces from its eight original cube cells, and renders the 3D section alongside a 4D-perspective wireframe. It is independent of the fractal sampling and mesh pipeline, and does not require precomputation or WebGPU.

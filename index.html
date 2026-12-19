@@ -4,7 +4,7 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Generate point clouds and tessellate real 3D fractal meshes in your browser. Export GLB, OBJ, STL and PLY.">
   <title>3D Fractal — Surface workshop</title>
-  <link rel="stylesheet" href="./style.css?v=6">
+  <link rel="stylesheet" href="./style.css?v=7">
 </head>
 <body>
 <header class="topbar">
@@ -12,8 +12,9 @@
   <span class="top-label">Surface workshop</span>
   <span class="spacer"></span>
   <div class="top-actions" role="group" aria-label="Generation controls">
-    <button id="generate" class="button primary">Generate mesh <span aria-hidden="true">↗</span></button>
-    <button id="sample" class="button secondary">Sample points</button>
+    <button id="generate" class="button primary">Tessellate mesh <span aria-hidden="true">↗</span></button>
+    <button id="sample" class="button secondary">Generate points</button>
+    <button id="precompute" class="button secondary" hidden>Precompute 4D</button>
     <button id="cancel" class="button secondary" hidden>Cancel</button>
   </div>
   <a class="source" href="https://github.com/ballerburg9005/3d-fractal" target="_blank" rel="noopener">Source code <span aria-hidden="true">↗</span></a>
@@ -26,33 +27,38 @@
     <p id="description" class="description"></p>
     <p id="print-hint" class="print-hint" hidden></p>
     <p id="dirty" role="status"></p>
+    <section class="primary-grid controls">
+      <h2>Grid resolution</h2>
+      <div class="input-row"><label for="resolution">Cells per axis</label><output id="resolution-val"></output><input type="range" id="resolution" min="32" max="512" step="16" value="128"></div>
+      <div class="quality-buttons"><button data-resolution="64">Draft</button><button data-resolution="128">Balanced</button><button data-resolution="256">Fine</button><button data-resolution="384">Ultra</button></div>
+      <p class="hint" id="gridhint"></p>
+    </section>
     <section class="controls">
       <h2>Fractal parameters</h2>
       <div class="input-row" id="iteration-row"><label for="iterations">Iterations / depth</label><output id="iterations-val"></output><input type="range" id="iterations" min="2" max="24" step="1"></div>
       <div class="input-row" id="power-row"><label for="power" id="power-label">Power</label><output id="power-val"></output><input type="range" id="power" min="2" max="16" step=".1"></div>
       <div class="input-row" id="detail-row"><label for="detail" id="detail-label">Constant</label><output id="detail-val"></output><input type="range" id="detail" min="-1" max="1" step=".01"></div>
-      <h2>Surface sampling</h2>
-      <div class="select-row"><label for="backend">Compute</label><select id="backend"><option value="auto" selected>Auto · prefer GPU</option><option value="webgl">WebGL 2 compute</option><option value="gpu">WebGPU</option><option value="cpu">CPU</option></select></div>
-      <p id="compute-hint" class="hint">Auto tries WebGPU, WebGL 2 compute, then CPU.</p>
-      <div id="field-mode-row" class="select-row"><label for="field-mode">Surface field</label><select id="field-mode"><option value="distance">Distance envelope</option><option value="escape">Exact escape boundary</option></select></div>
-      <div class="input-row"><label for="resolution">Grid resolution</label><output id="resolution-val"></output><input type="range" id="resolution" min="32" max="512" step="16" value="128"></div>
-      <div class="quality-buttons"><button data-resolution="64">Draft</button><button data-resolution="128">Balanced</button><button data-resolution="256">Fine</button><button data-resolution="384">Ultra</button></div>
       <div class="input-row"><label for="bounds">Half extent</label><output id="bounds-val"></output><input type="range" id="bounds" min=".5" max="5" step=".01"></div>
-      <div class="input-row" id="refine-row"><label for="refine">Edge refinement</label><output id="refine-val"></output><input type="range" id="refine" min="0" max="8" step="1"></div>
-      <div class="input-row" id="iso-row"><label for="iso" id="iso-label" title="Offset relative to grid spacing. A small positive distance envelope resolves the outer surface without chasing sub-voxel wisps.">Envelope (cells)</label><output id="iso-val"></output><input type="range" id="iso" min="0" max="1.5" step=".05" value=".35"></div>
-      <div class="input-row"><label for="polish" title="Bounded Taubin smoothing after tessellation; raw point data is retained.">Mesh polish</label><output id="polish-val"></output><input type="range" id="polish" min="0" max="6" step="1" value="2"></div>
-      <label class="toggle" id="adaptive-row"><input type="checkbox" id="adaptive" checked> Skip distant empty blocks</label>
-      <p class="hint" id="gridhint"></p>
     </section>
     <section class="slice-settings" id="slice-settings" hidden>
       <h2>4D precomputation</h2>
       <p class="description">Cache the entire chosen W interval as real 3D meshes, then scrub or play the slices live.</p>
       <label class="field-label" for="slice-count">Number of slices</label><select id="slice-count"><option>9</option><option>17</option><option>33</option><option selected>65</option><option>129</option><option>257</option><option>513</option><option>1025</option></select>
-      <label class="field-label" for="slice-resolution">Slice resolution</label><select id="slice-resolution"><option>48</option><option selected>64</option><option>96</option><option>128</option><option>160</option><option>192</option><option>256</option><option>320</option><option>384</option><option>448</option><option>512</option></select>
-      <label class="field-label" for="slice-budget">Mesh cache limit (system RAM)</label><select id="slice-budget"><option value="256">256 MiB</option><option value="512">512 MiB</option><option value="1024" selected>1 GiB</option><option value="2048">2 GiB</option><option value="4096">4 GiB</option><option value="8192">8 GiB (high RAM)</option></select><p class="hint">Large caches may exceed browser or available system memory. Start small.</p>
+      <label class="field-label" for="slice-resolution">Slice resolution</label><select id="slice-resolution"><option value="grid" selected>Same as grid</option><option>48</option><option>64</option><option>96</option><option>128</option><option>160</option><option>192</option><option>256</option><option>320</option><option>384</option><option>448</option><option>512</option></select>
+      <label class="field-label" for="slice-budget">Mesh cache limit (system RAM)</label><select id="slice-budget"><option value="256">256 MiB</option><option value="512">512 MiB</option><option value="1024">1 GiB</option><option value="2048">2 GiB</option><option value="4096">4 GiB</option><option value="8192" selected>8 GiB (high RAM)</option></select><p class="hint">8 GiB of retained mesh arrays by default. Larger grids can require additional system RAM.</p>
       <div class="slice-range"><div><label class="field-label" for="slice-min">W from</label><input type="number" id="slice-min" min="-2" max="2" step=".1" value="-1.6"></div><div><label class="field-label" for="slice-max">W to</label><input type="number" id="slice-max" min="-2" max="2" step=".1" value="1.6"></div></div>
-      <button id="precompute" class="button primary">Precompute 4D slices</button><p id="cache-info" class="hint" role="status">65 frames · 64³ per frame</p>
+      <p id="cache-info" class="hint" role="status">65 frames · shared grid resolution</p>
     </section>
+    <details class="advanced-settings controls">
+      <summary>Advanced sampling &amp; compute</summary>
+      <div id="field-mode-row" class="select-row"><label for="field-mode">Surface field</label><select id="field-mode"><option value="distance">Distance envelope</option><option value="escape">Exact escape boundary</option></select></div>
+      <div class="input-row" id="refine-row"><label for="refine">Edge refinement</label><output id="refine-val"></output><input type="range" id="refine" min="0" max="8" step="1"></div>
+      <div class="input-row" id="iso-row"><label for="iso" id="iso-label" title="Offset relative to grid spacing. A small positive distance envelope resolves the outer surface without chasing sub-voxel wisps.">Envelope (cells)</label><output id="iso-val"></output><input type="range" id="iso" min="0" max="1.5" step=".05" value=".35"></div>
+      <div class="input-row"><label for="polish" title="Bounded Taubin smoothing after tessellation; raw point data is retained.">Mesh polish</label><output id="polish-val"></output><input type="range" id="polish" min="0" max="6" step="1" value="2"></div>
+      <div class="select-row"><label for="backend">Compute</label><select id="backend"><option value="auto" selected>Auto · prefer GPU</option><option value="webgl">WebGL 2 compute</option><option value="gpu">WebGPU</option><option value="cpu">CPU</option></select></div>
+      <p id="compute-hint" class="hint">Auto tries WebGPU, WebGL 2 compute, then CPU.</p>
+      <label class="toggle" id="adaptive-row"><input type="checkbox" id="adaptive" checked> Skip distant empty blocks</label>
+    </details>
   </aside>
   <section class="mainview">
     <div class="viewport-header">
@@ -107,5 +113,5 @@
   </aside>
 </main>
 <footer><span>WebGPU / WebGL 2 / CPU computation · WebGL 2 rasterization · Axis-edge cube contours</span><span>Finite-resolution geometry, not ray tracing</span></footer>
-<script type="module" src="./app.js?v=6"></script>
+<script type="module" src="./app.js?v=7"></script>
 </body></html>

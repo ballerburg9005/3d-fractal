@@ -1,9 +1,9 @@
-import {makeDistanceField} from './distance.js?v=6';
-import {contourCubes,contourGpu} from './cubes.js?v=6';
-import {polishSurface,calculateNormals} from './mesher.js?v=6';
-import {makeAttributes} from './colors.js?v=6';
-import {createGpuSampler} from './gpu.js?v=6';
-import {createWebGLSampler,measureWebGLOrbits} from './webgl-compute.js?v=6';
+import {makeDistanceField} from './distance.js?v=7';
+import {contourCubes,contourGpu} from './cubes.js?v=7';
+import {polishSurface,calculateNormals} from './mesher.js?v=7';
+import {makeAttributes} from './colors.js?v=7';
+import {createGpuSampler} from './gpu.js?v=7';
+import {createWebGLSampler,measureWebGLOrbits} from './webgl-compute.js?v=7';
 let webgpuFailure=null,webglFailure=null;
 export async function generate(o,mesh,progress=()=>{},useGpu=true){
   const {field,orbit}=makeDistanceField(o);
@@ -74,8 +74,8 @@ self.onmessage=async ({data})=>{
   };
   try{
     if(sequence){
-      let bytes=0;
-      const {min,max,frames,resolution,budgetMiB=1024}=sequence;
+      let bytes=0,truncated=false;
+      const {min,max,frames,resolution,budgetMiB=8192}=sequence;
       if(options.id!=='quaternion'||!Number.isInteger(frames)||frames<2||frames>1025||!Number.isFinite(min)||!Number.isFinite(max)||min>=max||min< -2||max>2||!Number.isInteger(resolution)||resolution<16||resolution>512||!Number.isFinite(budgetMiB)||budgetMiB<256||budgetMiB>8192)throw Error('Invalid 4D slice settings');
       let useGpu=true, fallbackReason="";
       for(let i=0;i<frames;i++){
@@ -84,11 +84,14 @@ self.onmessage=async ({data})=>{
         if(result.fallback){fallbackReason=result.fallback;useGpu=false;}
         else if(fallbackReason)result.fallback=fallbackReason;
         const transfer=arrays(result),frameBytes=transfer.reduce((s,b)=>s+b.byteLength,0);
+        if(bytes+frameBytes>budgetMiB*1024*1024){
+          if(i===0)throw Error('The first slice exceeds the '+budgetMiB+' MiB cache budget. Reduce slice resolution.');
+          truncated=true;break;
+        }
         bytes+=frameBytes;
-        if(bytes>budgetMiB*1024*1024)throw Error('4D cache reached its '+budgetMiB+' MiB budget. Increase the budget or reduce slice resolution or frame count.');
         self.postMessage({request,type:'frame',index:i,options:o,result,bytes},transfer);
       }
-      self.postMessage({request,type:'sequenceDone',elapsed:(performance.now()-start)/1000,bytes});
+      self.postMessage({request,type:'sequenceDone',elapsed:(performance.now()-start)/1000,bytes,truncated});
     }else{
       const result=await generate(options,mesh,report);
       self.postMessage({request,type:'result',result,elapsed:(performance.now()-start)/1000,mesh},arrays(result));

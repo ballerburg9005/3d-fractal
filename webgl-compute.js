@@ -1,7 +1,7 @@
 // WebGL 2 numerical fallback. A float framebuffer is an array of numerical
 // results, not a rendered fractal image. The worker executes the same field
 // and edge root equations as the WebGPU backend using fragment shaders.
-import {fieldKinds as kinds} from './fractals.js?v=6';
+import {fieldKinds as kinds} from './fractals.js?v=7';
 const vertex=`#version 300 es
 void main(){
   vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));
