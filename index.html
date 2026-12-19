@@ -4,7 +4,7 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Generate point clouds and tessellate real 3D fractal meshes in your browser. Export GLB, OBJ, STL and PLY.">
   <title>3D Fractal — Surface workshop</title>
-  <link rel="stylesheet" href="./style.css?v=3">
+  <link rel="stylesheet" href="./style.css?v=4">
 </head>
 <body>
 <header class="topbar">
@@ -25,6 +25,8 @@
       <div class="input-row" id="power-row"><label for="power" id="power-label">Power</label><output id="power-val"></output><input type="range" id="power" min="2" max="16" step=".1"></div>
       <div class="input-row" id="detail-row"><label for="detail" id="detail-label">Constant</label><output id="detail-val"></output><input type="range" id="detail" min="-1" max="1" step=".01"></div>
       <h2>Surface sampling</h2>
+      <div class="select-row"><label for="backend">Compute</label><select id="backend"><option value="auto" selected>Auto · prefer GPU</option><option value="gpu">WebGPU</option><option value="cpu">CPU</option></select></div>
+      <p id="compute-hint" class="hint">GPU field sampling and edge refinement, when available.</p>
       <div id="field-mode-row" class="select-row"><label for="field-mode">Surface field</label><select id="field-mode"><option value="distance">Distance envelope</option><option value="escape">Exact escape boundary</option></select></div>
       <div class="input-row"><label for="resolution">Grid resolution</label><output id="resolution-val"></output><input type="range" id="resolution" min="32" max="512" step="16" value="128"></div>
       <div class="quality-buttons"><button data-resolution="64">Draft</button><button data-resolution="128">Balanced</button><button data-resolution="256">Fine</button><button data-resolution="384">Ultra</button></div>
@@ -44,10 +46,11 @@
     <section class="slice-settings" id="slice-settings" hidden>
       <h2>4D precomputation</h2>
       <p class="description">Cache the entire chosen W interval as real 3D meshes, then scrub or play the slices live.</p>
-      <label class="field-label" for="slice-count">Number of slices</label><select id="slice-count"><option>9</option><option>17</option><option selected>33</option><option>49</option><option>65</option></select>
-      <label class="field-label" for="slice-resolution">Slice resolution</label><select id="slice-resolution"><option>48</option><option selected>64</option><option>96</option><option>128</option><option>160</option></select>
+      <label class="field-label" for="slice-count">Number of slices</label><select id="slice-count"><option>9</option><option>17</option><option>33</option><option selected>65</option><option>129</option><option>257</option><option>513</option><option>1025</option></select>
+      <label class="field-label" for="slice-resolution">Slice resolution</label><select id="slice-resolution"><option>48</option><option selected>64</option><option>96</option><option>128</option><option>160</option><option>192</option><option>256</option><option>320</option><option>384</option><option>448</option><option>512</option></select>
+      <label class="field-label" for="slice-budget">Mesh cache limit (system RAM)</label><select id="slice-budget"><option value="256">256 MiB</option><option value="512">512 MiB</option><option value="1024" selected>1 GiB</option><option value="2048">2 GiB</option><option value="4096">4 GiB</option><option value="8192">8 GiB (high RAM)</option></select><p class="hint">Large caches may exceed browser or available system memory. Start small.</p>
       <div class="slice-range"><div><label class="field-label" for="slice-min">W from</label><input type="number" id="slice-min" min="-2" max="2" step=".1" value="-1.6"></div><div><label class="field-label" for="slice-max">W to</label><input type="number" id="slice-max" min="-2" max="2" step=".1" value="1.6"></div></div>
-      <button id="precompute" class="button primary">Precompute 4D slices</button><p id="cache-info" class="hint" role="status">33 frames · 64³ per frame</p>
+      <button id="precompute" class="button primary">Precompute 4D slices</button><p id="cache-info" class="hint" role="status">65 frames · 64³ per frame</p>
     </section>
   </aside>
   <section class="mainview">
@@ -75,6 +78,7 @@
       <div><span>Field evaluations</span><strong id="samples">—</strong></div>
       <div><span>Build time</span><strong id="time">—</strong></div>
     </div>
+    <p class="compute-status" id="compute-status" role="status">Compute backend: preparing…</p>
     <div id="warning" class="warning" hidden></div>
   </section>
   <aside class="output">
@@ -100,6 +104,6 @@
     <p class="footnote">All sampling, tessellation and downloads happen locally in your browser. No external renderer or libraries.</p>
   </aside>
 </main>
-<footer><span>CPU sampling · WebGL 2 rasterization · Axis-edge cube contours</span><span>Finite-resolution geometry, not ray tracing</span></footer>
-<script type="module" src="./app.js?v=3.1"></script>
+<footer><span>WebGPU / CPU sampling · WebGL 2 rasterization · Axis-edge cube contours</span><span>Finite-resolution geometry, not ray tracing</span></footer>
+<script type="module" src="./app.js?v=4"></script>
 </body></html>

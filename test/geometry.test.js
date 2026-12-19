@@ -151,7 +151,7 @@ test('4D cache generates distinct transferable meshes and includes empty endpoin
   }};
   try{
     await import('../worker.js');
-    self.onmessage({data:{request:1,options:defaultOptions('quaternion'),mesh:true,
+    await self.onmessage({data:{request:1,options:defaultOptions('quaternion'),mesh:true,
       sequence:{min:-1.6,max:1.6,frames:9,resolution:24}}});
     assert.equal(frames.length,9);assert.ok(done.bytes>0);
     assert.equal(frames[0].options.detail,-1.6);assert.equal(frames[8].options.detail,1.6);
@@ -159,4 +159,41 @@ test('4D cache generates distinct transferable meshes and includes empty endpoin
     assert.ok(frames[4].result.indices.length>0);
     assert.notEqual(frames[4].result.indices.length,frames[5].result.indices.length);
   }finally{delete globalThis.self;}
+});
+
+test('external slab stream uses the exact same contour topology and samples as CPU planes',async()=>{
+  const {contourGpu}=await import('../cubes.js');
+  const o={...defaultOptions('bulb'),resolution:24,adaptive:false,refine:0};
+  const {field}=makeDistanceField(o),n=o.resolution+1,h=2*o.bounds/o.resolution,iso=o.iso*h;
+  let last=-1;
+  const sampler={async plane(z){
+    assert.equal(z,++last);
+    const values=new Float32Array(n*n);
+    for(let y=0;y<n;y++)for(let x=0;x<n;x++)values[x+y*n]=field(x*h-o.bounds,y*h-o.bounds,z*h-o.bounds)-iso+h*1e-7;
+    return {values};
+  }};
+  const a=contourCubes(field,o).result,b=(await contourGpu(field,o,{},sampler)).result;
+  assert.equal(last,o.resolution);
+  assert.deepEqual(a.positions,b.positions);assert.deepEqual(a.indices,b.indices);
+  assert.equal(a.actualSamples,b.actualSamples);
+});
+
+test('external refined crossings are shared and require no CPU field evaluations',async()=>{
+  const {contourGpu}=await import('../cubes.js');
+  const o={...defaultOptions('sphere'),resolution:24,refine:5,adaptive:false},n=o.resolution+1,h=2*o.bounds/o.resolution;
+  const scalar=(x,y,z)=>Math.hypot(x*h-o.bounds,y*h-o.bounds,z*h-o.bounds)-1+h*1e-7;
+  const sampler={async plane(z){
+    const values=new Float32Array(n*n),edges=new Float32Array(3*n*n).fill(-1);
+    for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+      const index=x+y*n,a=scalar(x,y,z);values[index]=a;
+      for(let axis=0;axis<3;axis++){
+        const q=[x,y,z];if(q[axis]===n-1)continue;q[axis]++;
+        const b=scalar(...q);if((a<0)!==(b<0))edges[index*3+axis]=Math.max(.00001,Math.min(.99999,a/(a-b)));
+      }
+    }
+    return {values,edges};
+  }};
+  const m=(await contourGpu(()=>{throw Error('unexpected CPU field evaluation');},o,{},sampler)).result;
+  const t=topology(m);
+  assert.equal(t.boundary,0);assert.equal(t.inconsistent,0);assert.ok(Math.abs(t.volume-4*Math.PI/3)<.1);
 });

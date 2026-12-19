@@ -4,7 +4,7 @@
 // loops are triangulated with a local centroid fan, avoiding a directional
 // diagonal and keeping shared boundary edges consistent. This is a
 // face-consistent polygonizer, not the full MC33 interior ambiguity solver.
-import {calculateNormals} from './mesher.js?v=3';
+import {calculateNormals} from './mesher.js?v=4';
 const EDGES=[[0,1],[2,3],[4,5],[6,7],[0,2],[1,3],[4,6],[5,7],[0,4],[1,5],[2,6],[3,7]];
 // CCW from outside; each pair is [corners, edge numbers].
 const FACES=[
@@ -22,7 +22,7 @@ class Buffer {
 // Three planes of scalar samples are enough for arbitrary grid size. No
 // gigantic N^3 allocation. Sparse exterior skips are optional, and only
 // used when an estimated distance well beyond a block's enclosing radius.
-export function contourCubes(field,o,{mesh=true,orbit=null}={},progress=()=>{}){
+function* contour(field,o,{mesh=true,orbit=null,external=false}={},progress=()=>{}){
   const N=Math.round(o.resolution),n=N+1,extent=o.bounds,h=2*extent/N,nn=n*n;
   if(N<8||N>512||!Number.isFinite(h)||h<=0)throw Error('Grid resolution must be 8–512, with positive bounds.');
   const iso=o.fieldMode==='escape'?0:(o.iso??0)*h;
@@ -33,7 +33,7 @@ export function contourCubes(field,o,{mesh=true,orbit=null}={},progress=()=>{}){
   let actualSamples=0,boundaryInside=0,interior=0,active=0;
   const block=8,blocks=Math.ceil(n/block);
   let skips=null;
-  if(o.adaptive&&o.fieldMode!=='escape'){
+  if(!external&&o.adaptive&&o.fieldMode!=='escape'){
     skips=new Uint8Array(blocks**3);
     // A skipped block needs a wide safety margin. The DE is heuristic, so
     // users can turn this optimization off for exhaustive sampling.
@@ -45,7 +45,12 @@ export function contourCubes(field,o,{mesh=true,orbit=null}={},progress=()=>{}){
       if(v>3*radius+2*h)skips[bx+blocks*(by+blocks*bz)]=1;
     }
   }
-  function plane(z,a){
+  function plane(z,a,provided){
+    if(provided){
+      a.set(provided.values);actualSamples+=nn;
+      for(let i=0;i<nn;i++)if(a[i]<0){interior++;const x=i%n,y=Math.floor(i/n);if(!x||!y||!z||x===N||y===N||z===N)boundaryInside++;}
+      return;
+    }
     const pz=z*h-extent,bz=Math.floor(z/block);
     for(let y=0;y<n;y++){
       const py=y*h-extent,by=Math.floor(y/block);
@@ -58,7 +63,8 @@ export function contourCubes(field,o,{mesh=true,orbit=null}={},progress=()=>{}){
     }
   }
   let a=new Float32Array(nn),b=new Float32Array(nn);
-  plane(0,a);
+  let planeA=external?yield 0:null,planeB=null;
+  plane(0,a,planeA);
   // Each slab needs just horizontal edge IDs on its lower/upper planes and
   // vertical edges connecting them. A plane's upper cache becomes the next
   // slab's lower cache.
@@ -75,6 +81,9 @@ export function contourCubes(field,o,{mesh=true,orbit=null}={},progress=()=>{}){
     const px=coord(i,0),py=coord(i,1),pz=coord(i,2),dx=axis===0?h:0,dy=axis===1?h:0,dz=axis===2?h:0;
     // Safeguarded interpolation, with true field re-evaluation. Unlike the
     // old method, none of these evaluations are on diagonal voxel edges.
+    const pre=(gz===z?planeA:planeB)?.edges?.[3*key+axis];
+    if(Number.isFinite(pre)&&pre>=0){t=pre;actualSamples+=o.refine??0;}
+    else {
     for(let k=0;k<(o.refine??0);k++){
       t=Math.max(lo+.1*(hi-lo),Math.min(hi-.1*(hi-lo),t));
       const val=signed(px+t*dx,py+t*dy,pz+t*dz);actualSamples++;
@@ -83,6 +92,7 @@ export function contourCubes(field,o,{mesh=true,orbit=null}={},progress=()=>{}){
       t=(lo+hi)*.5;
     }
     if(o.refine>0&&o.fieldMode!=='escape')t=bestT;
+    }
     t=Math.max(.00001,Math.min(.99999,t));
     idx=position.length/3;position.push(px+t*dx,py+t*dy,pz+t*dz);
     raw.push(px+t*dx,py+t*dy,pz+t*dz);rawMap.push(idx);cache[ci]=idx;
@@ -93,7 +103,7 @@ export function contourCubes(field,o,{mesh=true,orbit=null}={},progress=()=>{}){
     if(v[c[i]]>=0)next[e[i]]=e[j];else next[e[j]]=e[i];
   }
   for(z=0;z<N;z++){
-    plane(z+1,b);high.fill(-1);vertical.fill(-1);
+    planeB=external?yield z+1:null;plane(z+1,b,planeB);high.fill(-1);vertical.fill(-1);
     for(y=0;y<N;y++)for(x=0;x<N;x++){
       const k=x+y*n;
       const v0=a[k],v1=a[k+1],v2=a[k+n],v3=a[k+n+1],v4=b[k],v5=b[k+1],v6=b[k+n],v7=b[k+n+1];
@@ -132,11 +142,23 @@ export function contourCubes(field,o,{mesh=true,orbit=null}={},progress=()=>{}){
         for(let i=0;i<len;i++)indices.push(center,loop[i],loop[(i+1)%len]);
       }
     }
-    [a,b]=[b,a];[low,high]=[high,low];
-    if(z%2===0||z===N-1)progress('Sampling & contouring',(z+1)/N);
+    [a,b]=[b,a];[low,high]=[high,low];planeA=planeB;
+    if(z%2===0||z===N-1)progress(external?'GPU sampling · CPU contouring':'CPU sampling & contouring',(z+1)/N);
   }
   const positions=position.done(),indicesArray=indices.done(),pointPositions=raw.done();
   const result={positions,normals:mesh?calculateNormals(positions,indicesArray):new Float32Array(0),indices:indicesArray,pointPositions,pointMap:rawMap.done(),
     active,gridPoints:n**3,actualSamples,interior,boundaryInside,step:h};
   return {result,counts,countsN,orbit};
+}
+
+// The same exact contour loop is used for both backends. Only the field
+// values and edge-refinement positions differ (WebGPU uses f32).
+export function contourCubes(field,o,settings={},progress=()=>{}){
+  return contour(field,o,settings,progress).next().value;
+}
+export async function contourGpu(field,o,settings,sampler,progress=()=>{}){
+  const job=contour(field,o,{...settings,external:true},progress);
+  let state=job.next();
+  while(!state.done)state=job.next(await sampler.plane(state.value));
+  return state.value;
 }

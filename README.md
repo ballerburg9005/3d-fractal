@@ -8,6 +8,12 @@ An interactive, dependency-free browser generator for actual point clouds and in
 
 Choose one of eight fractals (Mandelbulb, Bulb Julia, Mandelbox, Burning Bulb, Quaternion Julia, Menger sponge, Sierpiński tetrahedron, Vicsek cross) or the reference sphere. **Sample points** displays actual field crossings. **Tessellate mesh** polygonizes the same sampled field. Switch between Points, Surface and Wireframe. Left drag orbits, shift/right drag pans, scroll zooms.
 
+### GPU acceleration (version 4)
+
+**Compute → Auto** prefers WebGPU with a high-performance adapter; **WebGPU** requires a successful GPU build and **CPU** forces the original path. On an RTX 3090 this uses the GPU via browser WebGPU, not the native CUDA API. GPU compute runs in the worker, evaluates all scalar field locations in bounded slabs, and refines crossing edges in parallel with a second compute shader. CPU contour topology, vertex welding, normals, polishing, color measurements and exports remain unchanged. The status below the viewer shows the selected adapter (as reported by the browser), GPU sampling/readback time, or the CPU fallback reason.
+
+The GPU uses 32-bit floating point, so deep chaotic orbits can differ slightly from the CPU double-precision field. GPU mode intentionally samples exhaustively rather than using heuristic empty-block skips. WebGPU requires a supporting browser, driver and secure origin (GitHub Pages is HTTPS). Adapter selection is controlled by the browser/OS; high-performance preference is not a guarantee of a specific GPU. In Auto mode, no adapter, a software adapter, or a GPU failure falls back to the CPU. For fair speed comparisons, disable CPU exterior skips and keep all settings identical.
+
 The recommended Mandelbulb settings are **Distance envelope**, 128³ for interactive work, 256³ or 384³ for fine detail, an envelope of 0.25–0.5 cells, 5 edge refinement steps and 0–2 mesh polish passes. At 512³ a large build can take minutes and significant memory. Increasing iterations alone is not the same as increasing geometric resolution. Try a smaller sampling extent if zooming into a fractal feature around the origin.
 
 ### What's different in version 3?
@@ -40,7 +46,7 @@ All three color attributes are computed during meshing, so palette changes don't
 
 ### Explore 4D
 
-Select **Quaternion Julia**, then choose the W interval, number of slices (9–65) and per-slice resolution (48–160³) and press **Precompute 4D slices**. The default interval −1.6 to +1.6 includes empty ends of the chosen quaternion set. Every slice is independently tessellated in a worker. Once complete, drag the W slider or play the cache; it uploads an existing mesh without reevaluating the fractal. All frames are discrete slices, not interpolated between differing topologies. Exports apply to the currently displayed frame. The cache is local to the current browser session, capped at 320 MiB of typed-array data, and can be cleared or canceled. Higher frame counts/resolution cost more time and memory; use 33 at 64³ first.
+Select **Quaternion Julia**, then choose the W interval, number of slices (9–1,025) and per-slice resolution (48–512³) and press **Precompute 4D slices**. The default interval −1.6 to +1.6 includes empty ends of the chosen quaternion set. Every slice is independently tessellated in a worker. Once complete, drag the W slider or play the cache; it uploads an existing mesh without reevaluating the fractal. All frames are discrete slices, not interpolated between differing topologies. Exports apply to the currently displayed frame. The cache is local to the current browser session, capped by the selected 256 MiB–8 GiB limit (1 GiB default) for retained typed-array data, and can be cleared or canceled. Higher frame counts/resolution cost more time and memory; use 65 at 64³ first. A large GPU does not eliminate system RAM and browser process limits. The cache budget does not count transient arrays, render buffers or browser overhead; high limits can exhaust memory, and the worker stops if the next mesh exceeds the budget.
 
 ## Export to Blender
 
@@ -68,6 +74,7 @@ The tests check the original mesher for regression, the new cube contourer for a
 - distance.js: distance estimators and orbit measures
 - cubes.js: rolling-plane axis-edge contourer
 - colors.js: finite-scale dimension and orbit palettes
+- gpu.js: WebGPU slab sampling and parallel axis-edge root refinement
 - worker.js: mesh generation, optional polish and 4D cache computation
 - viewer.js: rasterization, color, screen-space AO and camera
 - exporters.js: binary/text geometry

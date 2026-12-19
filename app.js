@@ -1,7 +1,7 @@
-import {presets,getPreset,defaultOptions} from './fractals.js?v=3';
-import {Viewer} from './viewer.js?v=3';
-import {colorize,paletteColor} from './colors.js?v=3';
-import {toGLB,toOBJ,toSTL,toPLY,download} from './exporters.js?v=3';
+import {presets,getPreset,defaultOptions} from './fractals.js?v=4';
+import {Viewer} from './viewer.js?v=4';
+import {colorize,paletteColor} from './colors.js?v=4';
+import {toGLB,toOBJ,toSTL,toPLY,download} from './exporters.js?v=4';
 const $=id=>document.getElementById(id),all=s=>Array.from(document.querySelectorAll(s)),fmt=new Intl.NumberFormat();
 const keys=['iterations','power','detail','resolution','bounds','refine','iso','polish'];
 let viewer,worker=null,request=0,busy=false,sequenceBusy=false,result=null,generated=null,generatedSeconds=0,mode='mesh',color=[.278,.62,.565];
@@ -12,7 +12,7 @@ const equivalent=(a,b)=>Object.keys(a).every(k=>typeof a[k]==='number'?Math.abs(
 for(const p of presets){const opt=document.createElement('option');opt.value=p.id;opt.textContent=p.name;$('fractal').append(opt);}
 function options(){
   const o={id:$('fractal').value};for(const k of keys)o[k]=Number($(k).value);
-  o.fieldMode=$('field-mode').value;o.adaptive=$('adaptive').checked;return o;
+  o.fieldMode=$('field-mode').value;o.adaptive=$('adaptive').checked;o.backend=$('backend').value;return o;
 }
 function range(k,min,max,step){const node=$(k);node.min=min;node.max=max;node.step=step;}
 function configure(id,values=null){
@@ -36,6 +36,7 @@ function configure(id,values=null){
   range('iso',p.escape?0:-1.5,1.5,.05);
   $('iso-label').textContent=p.escape?'Envelope (cells)':'Surface offset (cells)';
   for(const k of keys)if(Number.isFinite(o[k]))$(k).value=o[k];
+  if(values&&['auto','gpu','cpu'].includes(values.backend))$('backend').value=values.backend;
   $('field-mode').value=p.escape&&o.fieldMode==='escape'?'escape':'distance';$('adaptive').checked=!!o.adaptive&&p.escape;
   updateLabels();
 }
@@ -44,6 +45,7 @@ function updateLabels(){
   for(const k of keys)$(k+'-val').textContent=k==='resolution'?o[k]+'³':String(Number(o[k].toFixed(digits[k])));
   $('iso-row').hidden=p.escape&&o.fieldMode==='escape';
   $('adaptive-row').hidden=!p.escape||o.fieldMode==='escape';
+  $('compute-hint').textContent=o.backend==='cpu'?'CPU field sampling with optional exterior skips.':o.backend==='gpu'?'Require WebGPU; samples all grid locations.':globalThis.navigator?.gpu?'Prefer WebGPU; fall back to CPU when unavailable.':'WebGPU unavailable here — CPU fallback.';
   $('gridhint').textContent=fmt.format((o.resolution+1)**3)+' grid locations · '+(2*o.bounds/o.resolution).toFixed(4)+' unit spacing'+(o.resolution>=384?' · may take minutes':'');
   all('[data-resolution]').forEach(b=>b.classList.toggle('active',Number(b.dataset.resolution)===o.resolution));
   $('dirty').textContent=generated&&!equivalent(o,generated)?'Settings changed — regenerate to apply.':'';
@@ -74,12 +76,13 @@ function present(r,o,elapsed,next='mesh',forceFit=false){
   $('vertices').textContent=fmt.format((r.pointPositions||r.positions).length/3);
   $('triangles').textContent=fmt.format(r.indices.length/3);
   $('samples').textContent=fmt.format(r.actualSamples??r.gridPoints);$('time').textContent=Number.isFinite(elapsed)?elapsed.toFixed(2)+' s':'Cached';
+  $('compute-status').textContent=r.backend==='WebGPU + CPU'?'WebGPU · '+r.adapter+' · '+r.gpuSeconds.toFixed(2)+' s GPU sampling/readback + CPU mesh & colors':r.fallback?'CPU fallback · '+r.fallback:'CPU · sampling & tessellation';
   $('empty').hidden=!!r.positions.length;$('empty').textContent='No surface here. Choose another slice or adjust the fractal settings.';
   $('warning').hidden=!r.boundaryInside;$('warning').textContent=r.boundaryInside?'Solid touches sampling bounds. Increase Half extent before exporting a closed mesh.':'';
   updateColorAvailability();updateLabels();updateButtons();
 }
 function createWorker(){
-  worker=new Worker(new URL('./worker.js?v=3',import.meta.url),{type:'module'});
+  worker=new Worker(new URL('./worker.js?v=4',import.meta.url),{type:'module'});
   worker.onmessage=({data})=>{
     if(data.request!==request)return;
     if(data.type==='progress'){
@@ -128,7 +131,7 @@ function runSequence(){
   const min=Number($('slice-min').value),max=Number($('slice-max').value),count=Number($('slice-count').value),resolution=Number($('slice-resolution').value);
   if(!(min<max&&min>=-2&&max<=2)){$('cache-info').textContent='Choose an increasing W interval inside −2 to 2.';return;}
   clearCache();if(!worker)createWorker();
-  sequenceInfo={min,max,frames:count,resolution};pending=options();
+  sequenceInfo={min,max,frames:count,resolution,budgetMiB:Number($('slice-budget').value)};pending=options();
   busy=true;sequenceBusy=true;request++;$('progress').hidden=false;$('progress-bar').value=0;$('progress-text').textContent='Preparing 4D cache…';updateButtons();
   worker.postMessage({options:pending,sequence:sequenceInfo,mesh:true,request});
 }
@@ -163,11 +166,11 @@ function spin(on){$('autorotate').checked=on;$('spin').setAttribute('aria-presse
 $('fractal').addEventListener('change',()=>{stopPlayback();configure($('fractal').value);});
 $('reset').onclick=()=>configure($('fractal').value);
 for(const k of keys)$(k).addEventListener('input',updateLabels);
-$('field-mode').onchange=updateLabels;$('adaptive').onchange=updateLabels;
+$('field-mode').onchange=updateLabels;$('backend').onchange=updateLabels;$('adaptive').onchange=updateLabels;
 all('[data-resolution]').forEach(b=>b.onclick=()=>{$('resolution').value=b.dataset.resolution;updateLabels();});
 $('generate').onclick=()=>run(true);$('sample').onclick=()=>run(false);$('cancel').onclick=cancel;
 $('precompute').onclick=runSequence;$('clear-cache').onclick=clearCache;
-for(const k of ['slice-count','slice-resolution'])$(k).onchange=()=>{if(!sequenceInfo)$('cache-info').textContent=$('slice-count').value+' frames · '+$('slice-resolution').value+'³ per frame';};
+for(const k of ['slice-count','slice-resolution','slice-budget'])$(k).onchange=()=>{if(!sequenceInfo)$('cache-info').textContent=$('slice-count').value+' frames · '+$('slice-resolution').value+'³ per frame';};
 $('slice-scrub').oninput=()=>{stopPlayback();showFrame(Number($('slice-scrub').value));};
 $('play-slices').onclick=()=>{
   if(playTimer!==null){stopPlayback();return;}
