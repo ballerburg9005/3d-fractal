@@ -32,3 +32,11 @@
 @media(max-width:650px){.select-row{grid-column:1/-1}#adaptive-row{grid-column:1/-1}.slice-player{gap:7px}.slice-settings{margin-top:8px}.palette-labels{max-width:400px}}
 
 .compute-status{margin:8px 16px 0;color:var(--muted,#a2aeb7);font-size:11px;overflow-wrap:anywhere;line-height:1.45;}
+
+#backend-badge[data-compute="gpu"]{color:#85e7c3;font-weight:650}
+#backend-badge[data-compute="fallback"]{color:#f5bf81;font-weight:650}
+.compute-status{background:#162226;border:1px solid #354347;border-radius:7px;padding:10px 12px;margin:0;font-size:12px}
+.compute-status strong{color:#d7e8e4;display:block;font-weight:600}
+#compute-timings{margin-top:4px;color:#b7c7cc}
+#compute-note{color:#c9a77e;margin-top:4px}
+#compute-note:empty,#compute-timings:empty{display:none}

@@ -1,7 +1,7 @@
 // Finite-scale surface density, not an exact pointwise Hausdorff dimension.
 // Count mixed-sign fine cells in nested neighborhoods using a coarse
 // 3D summed-volume table. D = log(C_large/C_small)/log(7/3).
-export function makeAttributes(result,counts,n,o,orbit,progress=()=>{}){
+export function makeAttributes(result,counts,n,o,orbit,progress=()=>{},gpuOrbits=null){
   const stride=n+1,nn=stride*stride,integral=new Float64Array(stride**3);
   for(let z=1;z<=n;z++)for(let y=1;y<=n;y++)for(let x=1;x<=n;x++){
     const i=x+y*stride+z*nn;
@@ -35,7 +35,8 @@ export function makeAttributes(result,counts,n,o,orbit,progress=()=>{}){
   for(let i=0;i<pos.length;i+=3){
     const px=pos[i],py=pos[i+1],pz=pos[i+2];
     attrs[i]=Math.round(255*dimension(px,py,pz));
-    if(orbit){const [escape,trap]=orbit(px,py,pz);attrs[i+1]=Math.round(escape*255);attrs[i+2]=Math.round(trap*255);}
+    if(gpuOrbits){attrs[i+1]=gpuOrbits[2*(i/3)];attrs[i+2]=gpuOrbits[2*(i/3)+1];}
+    else if(orbit){const [escape,trap]=orbit(px,py,pz);attrs[i+1]=Math.round(escape*255);attrs[i+2]=Math.round(trap*255);}
     else {attrs[i+1]=attrs[i];attrs[i+2]=attrs[i];}
     if(i%196608===0)progress('Measuring surface & orbits',i/pos.length);
   }

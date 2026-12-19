@@ -8,11 +8,13 @@ An interactive, dependency-free browser generator for actual point clouds and in
 
 Choose one of eight fractals (Mandelbulb, Bulb Julia, Mandelbox, Burning Bulb, Quaternion Julia, Menger sponge, Sierpiński tetrahedron, Vicsek cross) or the reference sphere. **Sample points** displays actual field crossings. **Tessellate mesh** polygonizes the same sampled field. Switch between Points, Surface and Wireframe. Left drag orbits, shift/right drag pans, scroll zooms.
 
-### GPU acceleration (version 4)
+### GPU acceleration (version 5)
 
-**Compute → Auto** prefers WebGPU with a high-performance adapter; **WebGPU** requires a successful GPU build and **CPU** forces the original path. On an RTX 3090 this uses the GPU via browser WebGPU, not the native CUDA API. GPU compute runs in the worker, evaluates all scalar field locations in bounded slabs, and refines crossing edges in parallel with a second compute shader. CPU contour topology, vertex welding, normals, polishing, color measurements and exports remain unchanged. The status below the viewer shows the selected adapter (as reported by the browser), GPU sampling/readback time, or the CPU fallback reason.
+**Compute → Auto** tries WebGPU first, then WebGL 2 float-texture computation, then the CPU. **WebGL 2 compute** requires the shader-based fallback; **WebGPU** requires WebGPU; **CPU** forces the original path. The viewport header reports the backend actually used. The timing panel identifies the graphics adapter (if disclosed), initialization, field sampling/readback, CPU contour construction, mesh polish and coloring. It also reports the reason for any fallback.
 
-The GPU uses 32-bit floating point, so deep chaotic orbits can differ slightly from the CPU double-precision field. GPU mode intentionally samples exhaustively rather than using heuristic empty-block skips. WebGPU requires a supporting browser, driver and secure origin (GitHub Pages is HTTPS). Adapter selection is controlled by the browser/OS; high-performance preference is not a guarantee of a specific GPU. In Auto mode, no adapter, a software adapter, or a GPU failure falls back to the CPU. For fair speed comparisons, disable CPU exterior skips and keep all settings identical.
+When Chromium cannot obtain a WebGPU adapter or Firefox does not expose WebGPU, WebGL 2 can nevertheless run the numerical field and edge-refinement shaders in a worker, using a floating-point framebuffer. This is GPGPU computation, not ray tracing, and uses the same real triangle mesh pipeline. WebGL also accelerates orbit and escape color attributes on the final vertices. Both GPU backends keep CPU contour topology, vertex welding, normals, polish, local dimension and export. Some browsers do not provide the required floating-point render target extension or a worker WebGL context; Auto falls back to CPU if either GPU path fails. Known software renderers are skipped in Auto.
+
+GPU shaders use 32-bit floats whereas CPU sampling uses JavaScript double precision, so deep chaotic orbits can differ slightly. GPU modes sample exhaustively rather than using the heuristic empty-block skip. Adapter selection is controlled by the browser and OS, not the page. In Chromium, inspect chrome://gpu; in Firefox, inspect about:support (Graphics) for hardware renderer information if the reported renderer is not the RTX 3090. Compare the same settings, disabling CPU exterior skips for an exhaustive comparison.
 
 The recommended Mandelbulb settings are **Distance envelope**, 128³ for interactive work, 256³ or 384³ for fine detail, an envelope of 0.25–0.5 cells, 5 edge refinement steps and 0–2 mesh polish passes. At 512³ a large build can take minutes and significant memory. Increasing iterations alone is not the same as increasing geometric resolution. Try a smaller sampling extent if zooming into a fractal feature around the origin.
 
@@ -75,6 +77,7 @@ The tests check the original mesher for regression, the new cube contourer for a
 - cubes.js: rolling-plane axis-edge contourer
 - colors.js: finite-scale dimension and orbit palettes
 - gpu.js: WebGPU slab sampling and parallel axis-edge root refinement
+- webgl-compute.js: WebGL 2 float framebuffer sampling, parallel root refinement and orbit attributes
 - worker.js: mesh generation, optional polish and 4D cache computation
 - viewer.js: rasterization, color, screen-space AO and camera
 - exporters.js: binary/text geometry

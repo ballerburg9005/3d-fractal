@@ -1,7 +1,7 @@
-import {presets,getPreset,defaultOptions} from './fractals.js?v=4';
-import {Viewer} from './viewer.js?v=4';
-import {colorize,paletteColor} from './colors.js?v=4';
-import {toGLB,toOBJ,toSTL,toPLY,download} from './exporters.js?v=4';
+import {presets,getPreset,defaultOptions} from './fractals.js?v=5';
+import {Viewer} from './viewer.js?v=5';
+import {colorize,paletteColor} from './colors.js?v=5';
+import {toGLB,toOBJ,toSTL,toPLY,download} from './exporters.js?v=5';
 const $=id=>document.getElementById(id),all=s=>Array.from(document.querySelectorAll(s)),fmt=new Intl.NumberFormat();
 const keys=['iterations','power','detail','resolution','bounds','refine','iso','polish'];
 let viewer,worker=null,request=0,busy=false,sequenceBusy=false,result=null,generated=null,generatedSeconds=0,mode='mesh',color=[.278,.62,.565];
@@ -36,7 +36,7 @@ function configure(id,values=null){
   range('iso',p.escape?0:-1.5,1.5,.05);
   $('iso-label').textContent=p.escape?'Envelope (cells)':'Surface offset (cells)';
   for(const k of keys)if(Number.isFinite(o[k]))$(k).value=o[k];
-  if(values&&['auto','gpu','cpu'].includes(values.backend))$('backend').value=values.backend;
+  if(values&&['auto','gpu','webgl','cpu'].includes(values.backend))$('backend').value=values.backend;
   $('field-mode').value=p.escape&&o.fieldMode==='escape'?'escape':'distance';$('adaptive').checked=!!o.adaptive&&p.escape;
   updateLabels();
 }
@@ -45,7 +45,7 @@ function updateLabels(){
   for(const k of keys)$(k+'-val').textContent=k==='resolution'?o[k]+'³':String(Number(o[k].toFixed(digits[k])));
   $('iso-row').hidden=p.escape&&o.fieldMode==='escape';
   $('adaptive-row').hidden=!p.escape||o.fieldMode==='escape';
-  $('compute-hint').textContent=o.backend==='cpu'?'CPU field sampling with optional exterior skips.':o.backend==='gpu'?'Require WebGPU; samples all grid locations.':globalThis.navigator?.gpu?'Prefer WebGPU; fall back to CPU when unavailable.':'WebGPU unavailable here — CPU fallback.';
+  $('compute-hint').textContent=o.backend==='cpu'?'CPU field sampling with optional exterior skips.':o.backend==='gpu'?'Require WebGPU; samples all grid locations.':o.backend==='webgl'?'Require WebGL 2 float-texture compute.':'Auto tries WebGPU, WebGL 2 compute, then CPU.';
   $('gridhint').textContent=fmt.format((o.resolution+1)**3)+' grid locations · '+(2*o.bounds/o.resolution).toFixed(4)+' unit spacing'+(o.resolution>=384?' · may take minutes':'');
   all('[data-resolution]').forEach(b=>b.classList.toggle('active',Number(b.dataset.resolution)===o.resolution));
   $('dirty').textContent=generated&&!equivalent(o,generated)?'Settings changed — regenerate to apply.':'';
@@ -76,13 +76,27 @@ function present(r,o,elapsed,next='mesh',forceFit=false){
   $('vertices').textContent=fmt.format((r.pointPositions||r.positions).length/3);
   $('triangles').textContent=fmt.format(r.indices.length/3);
   $('samples').textContent=fmt.format(r.actualSamples??r.gridPoints);$('time').textContent=Number.isFinite(elapsed)?elapsed.toFixed(2)+' s':'Cached';
-  $('compute-status').textContent=r.backend==='WebGPU + CPU'?'WebGPU · '+r.adapter+' · '+r.gpuSeconds.toFixed(2)+' s GPU sampling/readback + CPU mesh & colors':r.fallback?'CPU fallback · '+r.fallback:'CPU · sampling & tessellation';
+  const actual=r.backend||'CPU',gpu=actual!=='CPU',t=r.timings;
+  $('backend-badge').textContent=gpu?'GPU compute · '+actual.replace(' + CPU',''):r.fallback?'CPU fallback':'CPU compute';
+  $('backend-badge').dataset.compute=gpu?'gpu':r.fallback?'fallback':'cpu';
+  $('compute-status').textContent=gpu?actual+' · '+r.adapter:r.fallback?'CPU fallback (GPU unavailable)':'CPU · sampling & tessellation';
+  $('compute-timings').textContent=t?[
+    t.init>0.02?'Setup '+t.init.toFixed(2)+' s':'',
+    gpu?'GPU field/readback '+t.gpu.toFixed(2)+' s':'',
+    (gpu?'CPU contour':'CPU field & contour')+' '+t.contour.toFixed(2)+' s',
+    t.polish>0?'Polish '+t.polish.toFixed(2)+' s':'',
+    t.gpuColor>0?'GPU orbit '+t.gpuColor.toFixed(2)+' s':'',
+    'CPU colors '+t.color.toFixed(2)+' s'
+  ].filter(Boolean).join(' · '):'';
+  const gl=viewer.gl,dbg=gl.getExtension('WEBGL_debug_renderer_info');
+  const renderer=(dbg&&gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL))||gl.getParameter(gl.RENDERER)||'not disclosed';
+  $('compute-note').textContent=[r.fallback||r.backendNote||'', 'Viewport renderer: '+renderer].filter(Boolean).join(' · ');
   $('empty').hidden=!!r.positions.length;$('empty').textContent='No surface here. Choose another slice or adjust the fractal settings.';
   $('warning').hidden=!r.boundaryInside;$('warning').textContent=r.boundaryInside?'Solid touches sampling bounds. Increase Half extent before exporting a closed mesh.':'';
   updateColorAvailability();updateLabels();updateButtons();
 }
 function createWorker(){
-  worker=new Worker(new URL('./worker.js?v=4',import.meta.url),{type:'module'});
+  worker=new Worker(new URL('./worker.js?v=5',import.meta.url),{type:'module'});
   worker.onmessage=({data})=>{
     if(data.request!==request)return;
     if(data.type==='progress'){
@@ -120,6 +134,7 @@ function run(mesh=true,useOptions=options(),next=mesh?'mesh':'points'){
   if(!viewer||busy)return;stopPlayback();
   if(!worker)createWorker();
   busy=true;pending={...useOptions};requestedMode=next;request++;
+  $('backend-badge').textContent='Computing…';delete $('backend-badge').dataset.compute;
   $('progress').hidden=false;$('progress-text').textContent=mesh?'Preparing tessellation…':'Preparing point samples…';$('progress-bar').value=0;
   $('export-status').textContent='';updateButtons();worker.postMessage({options:pending,mesh,request});
 }

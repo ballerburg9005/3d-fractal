@@ -4,7 +4,7 @@
 // loops are triangulated with a local centroid fan, avoiding a directional
 // diagonal and keeping shared boundary edges consistent. This is a
 // face-consistent polygonizer, not the full MC33 interior ambiguity solver.
-import {calculateNormals} from './mesher.js?v=4';
+import {calculateNormals} from './mesher.js?v=5';
 const EDGES=[[0,1],[2,3],[4,5],[6,7],[0,2],[1,3],[4,6],[5,7],[0,4],[1,5],[2,6],[3,7]];
 // CCW from outside; each pair is [corners, edge numbers].
 const FACES=[
@@ -47,7 +47,8 @@ function* contour(field,o,{mesh=true,orbit=null,external=false}={},progress=()=>
   }
   function plane(z,a,provided){
     if(provided){
-      a.set(provided.values);actualSamples+=nn;
+      if(provided.packed){for(let i=0;i<nn;i++)a[i]=provided.packed[4*i];}
+      else a.set(provided.values);actualSamples+=nn;
       for(let i=0;i<nn;i++)if(a[i]<0){interior++;const x=i%n,y=Math.floor(i/n);if(!x||!y||!z||x===N||y===N||z===N)boundaryInside++;}
       return;
     }
@@ -81,7 +82,8 @@ function* contour(field,o,{mesh=true,orbit=null,external=false}={},progress=()=>
     const px=coord(i,0),py=coord(i,1),pz=coord(i,2),dx=axis===0?h:0,dy=axis===1?h:0,dz=axis===2?h:0;
     // Safeguarded interpolation, with true field re-evaluation. Unlike the
     // old method, none of these evaluations are on diagonal voxel edges.
-    const pre=(gz===z?planeA:planeB)?.edges?.[3*key+axis];
+    const source=gz===z?planeA:planeB;
+    const pre=source?.refined?source.packed[4*key+1+axis]:source?.edges?.[3*key+axis];
     if(Number.isFinite(pre)&&pre>=0){t=pre;actualSamples+=o.refine??0;}
     else {
     for(let k=0;k<(o.refine??0);k++){

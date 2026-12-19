@@ -197,3 +197,27 @@ test('external refined crossings are shared and require no CPU field evaluations
   const t=topology(m);
   assert.equal(t.boundary,0);assert.equal(t.inconsistent,0);assert.ok(Math.abs(t.volume-4*Math.PI/3)<.1);
 });
+
+test('packed WebGL planes preserve CPU mesh topology, share roots and match point samples',async()=>{
+  const {contourGpu}=await import('../cubes.js');
+  const o={...defaultOptions('sphere'),resolution:24,refine:0,adaptive:false},n=o.resolution+1,h=2*o.bounds/o.resolution;
+  const {field}=makeDistanceField(o);
+  const sampler={async plane(z){
+    const packed=new Float32Array(n*n*4).fill(-1);
+    for(let y=0;y<n;y++)for(let x=0;x<n;x++)packed[4*(x+y*n)]=field(x*h-o.bounds,y*h-o.bounds,z*h-o.bounds)+h*1e-7;
+    return {packed,refined:false};
+  }};
+  const a=contourCubes(field,o).result,b=(await contourGpu(field,o,{},sampler)).result;
+  assert.deepEqual(a.positions,b.positions);assert.deepEqual(a.indices,b.indices);
+  assert.equal(a.boundaryInside,b.boundaryInside);assert.equal(a.actualSamples,b.actualSamples);
+});
+
+test('GPU orbit bytes are consumed without CPU orbit recalculation',()=>{
+  const o={...defaultOptions('bulb'),resolution:16,adaptive:false};
+  const {field}=makeDistanceField(o);
+  const {result,counts,countsN}=contourCubes(field,o);
+  const bytes=new Uint8Array(2*result.positions.length/3);
+  for(let i=0;i<bytes.length;i++)bytes[i]=i%256;
+  const attrs=makeAttributes(result,counts,countsN,o,()=>{throw Error('CPU orbit should not run');},()=>{},bytes);
+  for(let i=0;i<result.positions.length/3;i++){assert.equal(attrs[3*i+1],bytes[2*i]);assert.equal(attrs[3*i+2],bytes[2*i+1]);}
+});

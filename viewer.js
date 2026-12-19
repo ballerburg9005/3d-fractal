@@ -1,5 +1,5 @@
-import {meshEdges} from './mesher.js?v=4';
-import {colorize} from './colors.js?v=4';
+import {meshEdges} from './mesher.js?v=5';
+import {colorize} from './colors.js?v=5';
 const vertex=`#version 300 es
 precision highp float;
 layout(location=0) in vec3 position;
@@ -104,7 +104,7 @@ function perspective(aspect,near,far){
 }
 export class Viewer {
   constructor(canvas){
-    this.canvas=canvas;const gl=this.gl=canvas.getContext('webgl2',{antialias:true,alpha:true,preserveDrawingBuffer:true});
+    this.canvas=canvas;const gl=this.gl=canvas.getContext('webgl2',{antialias:true,alpha:true,preserveDrawingBuffer:true,powerPreference:'high-performance'});
     if(!gl)throw new Error('WebGL 2 is unavailable. Try a modern browser with hardware acceleration enabled.');
     this.p=program(gl);this.u={};for(const k of ['projection','view','eye','baseColor','style','pointSize','bounds','useColor'])this.u[k]=gl.getUniformLocation(this.p,k);
     this.vao=gl.createVertexArray();this.buffers=Array.from({length:7},()=>gl.createBuffer());
