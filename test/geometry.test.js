@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {presets,defaultOptions,makeField} from '../fractals.js';
 import {sampleField,extractSurface} from '../mesher.js';
-import {toOBJ,toSTL,toGLB,toPLY} from '../exporters.js';
+import {toOBJ,toSTL,toGLB,toPLY,toPrintSTL} from '../exporters.js';
 function make(id,resolution=32,override={}){
   const options={...defaultOptions(id),iso:0,resolution,...override};
   return extractSurface(sampleField(makeField(options),options),{mesh:true,refine:options.refine});
@@ -313,4 +313,40 @@ test('worker planner reserves two logical processors and respects large-grid mem
   assert.equal(planParallel(128,2).workers,1);
   const large=planParallel(5120,24,true,8);assert.ok(large.workers>=1&&large.workers<22);
   assert.equal(large.ranges[0].startZ,0);assert.equal(large.ranges.at(-1).endZ,5120);
+});
+
+import {makePrintOptions,meshBounds,cleanPrintMesh,nextBudgetGrid,auditPrintTopology} from '../print-tools.js';
+test('compact contour cuts triangle count while preserving indexed closed topology',()=>{
+  for(const id of ['sphere','bulb','geode','gothic']){
+    const o={...defaultOptions(id),resolution:48}, {field}=makeDistanceField(o);
+    const regular=contourCubes(field,o).result,compact=contourCubes(field,{...o,compact:true}).result,t=topology(compact);
+    assert.ok(compact.indices.length<regular.indices.length,id);assert.deepEqual(compact.pointPositions,regular.pointPositions,id);
+    assert.equal(t.boundary,0,id);assert.equal(t.inconsistent,0,id);assert.equal(t.nonmanifold,0,id);assert.ok(t.volume>0,id);
+  }
+});
+test('print optimization offsets and flattens a mesh, preserves a closed surface',()=>{
+  const original={...defaultOptions('sphere'),resolution:48},before=contourCubes(makeField(original),original).result,bounds=meshBounds(before.positions);
+  const o={...makePrintOptions(original,30,.8,bounds),resolution:64};
+  assert.ok(o.printOffset>0&&o.printFloor>bounds.lo[1]&&o.compact);assert.ok(o.geometryLimit<=6000000);
+  const m=contourCubes(makeField(o),o).result,clean=cleanPrintMesh(m,o),t=topology(clean);
+  assert.equal(t.boundary,0);assert.equal(t.nonmanifold,0);assert.equal(t.inconsistent,0);assert.equal(clean.printReport.components,1);
+  assert.ok(Math.abs(meshBounds(clean.positions).lo[1]-o.printFloor)<clean.step*.01);
+  assert.deepEqual(auditPrintTopology(clean),{boundary:0,nonmanifold:0,inconsistent:0,degenerate:0});
+  const stl=toPrintSTL(clean,30);assert.equal(new DataView(stl).getUint32(80,true),clean.indices.length/3);
+  assert.equal(nextBudgetGrid(1280),912);assert.equal(nextBudgetGrid(32),null);
+});
+test('print cleanup removes a complete sub-feature island without damaging the main shell',()=>{
+  const o={...defaultOptions('sphere'),resolution:64,bounds:1.5,compact:true,printFeature:.21};
+  const field=(x,y,z)=>Math.min(Math.hypot(x+.3,y,z)-.6,Math.hypot(x-1,y,z)-.07),m=contourCubes(field,o).result,clean=cleanPrintMesh(m,o);
+  assert.equal(componentCount(m),2);assert.equal(clean.printReport.removed,1);assert.equal(clean.printReport.components,1);assert.equal(componentCount(clean),1);assert.equal(topology(clean).boundary,0);
+});
+
+test('oversized builds automatically retry a smaller exact grid and report the requested resolution',async()=>{
+  globalThis.self={postMessage(){}};
+  try{
+    const {generateWithinBudget}=await import('../worker.js');const attempted=[];
+    const o={...defaultOptions('sphere'),resolution:64,geometryLimit:25000,compact:true,backend:'cpu'};
+    const built=await generateWithinBudget(o,true,()=>{},async(current,mesh)=>{attempted.push(current.resolution);return contourCubes(makeField(current),current,{mesh}).result;});
+    assert.equal(built.requestedResolution,64);assert.ok(built.attempts>0);assert.equal(attempted[0],64);assert.ok(built.options.resolution<64);assert.equal(built.result.gridPoints,(built.options.resolution+1)**3);assert.equal(topology(built.result).boundary,0);
+  }finally{delete globalThis.self;}
 });

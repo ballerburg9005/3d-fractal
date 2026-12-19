@@ -1,9 +1,10 @@
-import {mergeSlabs,planParallel,GEOMETRY_BUDGET} from './parallel-geometry.js?v=8';
-import {contourCubes,contourGpu} from './cubes.js?v=8';
+import {geometryLimit} from './print-tools.js?v=9';
+import {mergeSlabs,planParallel} from './parallel-geometry.js?v=9';
+import {contourCubes,contourGpu} from './cubes.js?v=9';
 let pool=[],serial=0;
 export function disposePool(){for(const w of pool)w.terminate();pool=[];}
 function getPool(count){
-  while(pool.length<count)pool.push(new Worker(new URL('./slab-worker.js?v=8',import.meta.url),{type:'module'}));
+  while(pool.length<count)pool.push(new Worker(new URL('./slab-worker.js?v=9',import.meta.url),{type:'module'}));
   while(pool.length>count)pool.pop().terminate();
   return pool;
 }
@@ -33,7 +34,7 @@ export async function contourParallel(field,o,{mesh=true,orbit=null}={},sampler=
       parts[j]=part;completed++;
       const duplicates=part.startSeam.length;
       geometrySize+=part.result.positions.length-duplicates;rawSize+=part.result.pointPositions.length-duplicates;indexSize+=part.result.indices.length;
-      if(Math.max(geometrySize,rawSize,indexSize)>GEOMETRY_BUDGET)throw Error('Geometry exceeds the browser safety budget. Reduce grid resolution or fractal depth.');
+      if(Math.max(geometrySize,rawSize,indexSize)>geometryLimit(o))throw Error('Geometry exceeds the browser safety budget. Reduce grid resolution or fractal depth.');
       report(j,1);
     }).catch(e=>{failed??=e;}).finally(()=>{running.delete(pending);idle.push(worker);});
     running.add(pending);

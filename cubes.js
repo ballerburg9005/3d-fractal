@@ -4,8 +4,9 @@
 // loops are triangulated with a local centroid fan, avoiding a directional
 // diagonal and keeping shared boundary edges consistent. This is a
 // face-consistent polygonizer, not the full MC33 interior ambiguity solver.
-import {MAX_MESH_GRID,densityCellSize} from './resolution.js?v=8';
-import {calculateNormals} from './mesher.js?v=8';
+import {geometryLimit,surfaceIso} from './print-tools.js?v=9';
+import {MAX_MESH_GRID,densityCellSize} from './resolution.js?v=9';
+import {calculateNormals} from './mesher.js?v=9';
 const EDGES=[[0,1],[2,3],[4,5],[6,7],[0,2],[1,3],[4,6],[5,7],[0,4],[1,5],[2,6],[3,7]];
 // CCW from outside; each pair is [corners, edge numbers].
 const FACES=[
@@ -14,8 +15,8 @@ const FACES=[
  [[0,2,3,1],[4,1,5,0]], [[4,5,7,6],[2,7,3,6]]
 ];
 class Buffer {
-  constructor(type,capacity=65536){this.type=type;this.data=new type(capacity);this.length=0;}
-  push(...v){if(this.length+v.length>50_000_000)throw Error("Geometry exceeds the browser safety budget. Reduce grid resolution or fractal depth.");if(this.length+v.length>this.data.length){const a=new this.type(Math.max(this.data.length*2,this.length+v.length));a.set(this.data);this.data=a;}this.data.set(v,this.length);this.length+=v.length;}
+  constructor(type,capacity=65536,limit=50_000_000){this.type=type;this.limit=limit;this.data=new type(Math.min(capacity,limit));this.length=0;}
+  push(...v){if(this.length+v.length>this.limit)throw Error("Geometry exceeds the browser safety budget. Reduce grid resolution or fractal depth.");if(this.length+v.length>this.data.length){const a=new this.type(Math.min(this.limit,Math.max(Math.ceil(this.data.length*1.5),this.length+v.length)));a.set(this.data);this.data=a;}this.data.set(v,this.length);this.length+=v.length;}
   // avoid retaining exponential capacity on long precomputed sequences
   done(){return this.data.slice(0,this.length);}
 }
@@ -27,11 +28,11 @@ function* contour(field,o,{mesh=true,orbit=null,external=false,startZ=0,endZ=o.r
   const N=Math.round(o.resolution),n=N+1,extent=o.bounds,h=2*extent/N,nn=n*n;
   if(N<8||N>MAX_MESH_GRID||!Number.isFinite(h)||h<=0)throw Error('Grid resolution must be 8–5120, with positive bounds.');
   if(!Number.isInteger(startZ)||!Number.isInteger(endZ)||startZ<0||startZ>=endZ||endZ>N)throw Error('Invalid contour slab range');
-  const iso=o.fieldMode==='escape'?0:(o.iso??0)*h;
-  const signed=(x,y,z)=>{const v=field(x,y,z)-iso;return (Number.isFinite(v)?v:1e3)+h*1e-7;};
-  const position=new Buffer(Float32Array),raw=new Buffer(Float32Array),indices=new Buffer(Uint32Array);
+  const iso=surfaceIso(o),limit=geometryLimit(o),floor=o.printFloor??-1e6;
+  const signed=(x,y,z)=>{const v=field(x,y,z)-iso;return Math.max(Number.isFinite(v)?v:1e3,floor-y)+h*1e-7;};
+  const position=new Buffer(Float32Array,65536,limit),raw=new Buffer(Float32Array,65536,limit),indices=new Buffer(Uint32Array,65536,limit);
   // Surface crossings and centers have separate point-cloud indexing.
-  const rawMap=new Buffer(Uint32Array),densitySize=densityCellSize(N),countsN=Math.ceil(N/densitySize)+1,countZ0=partial?Math.floor(startZ/densitySize):0,countZCount=partial?Math.floor((endZ-1)/densitySize)-countZ0+1:countsN,counts=new Uint32Array(countsN*countsN*countZCount);
+  const rawMap=new Buffer(Uint32Array,65536,limit),densitySize=densityCellSize(N),countsN=Math.ceil(N/densitySize)+1,countZ0=partial?Math.floor(startZ/densitySize):0,countZCount=partial?Math.floor((endZ-1)/densitySize)-countZ0+1:countsN,counts=new Uint32Array(countsN*countsN*countZCount);
   const startSeam=partial&&startZ>0?new Buffer(Uint32Array,4096):null,endSeam=partial&&endZ<N?new Buffer(Uint32Array,4096):null;
   let actualSamples=0,boundaryInside=0,interior=0,active=0;
   const block=2*densitySize,blocks=Math.ceil(n/block),blockZ0=Math.floor(startZ/block),blockZ1=Math.floor(endZ/block);
@@ -75,6 +76,45 @@ function* contour(field,o,{mesh=true,orbit=null,external=false,startZ=0,endZ=o.r
   let low=new Int32Array(2*nn),high=new Int32Array(2*nn),vertical=new Int32Array(nn);low.fill(-1);
   const v=new Float64Array(8),crossings=new Int32Array(12),next=new Int8Array(12),loop=new Int32Array(12);
   let x=0,y=0,z=0;
+  const polygon=new Int8Array(12),tx=new Float64Array(12),ty=new Float64Array(12),tri=new Uint32Array(30);
+  function compactLoop(len){
+    const p=position.data;let nx=0,ny=0,nz=0;
+    for(let i=0;i<len;i++){const a=loop[i]*3,b=loop[(i+1)%len]*3;nx+=(p[a+1]-p[b+1])*(p[a+2]+p[b+2]);ny+=(p[a+2]-p[b+2])*(p[a]+p[b]);nz+=(p[a]-p[b])*(p[a+1]+p[b+1]);}
+    const axis=Math.abs(nx)>=Math.abs(ny)&&Math.abs(nx)>=Math.abs(nz)?0:Math.abs(ny)>=Math.abs(nz)?1:2;
+    const u=(axis+1)%3,w=(axis+2)%3,sign=Math.sign(axis===0?nx:axis===1?ny:nz);if(!sign)return false;
+    const eps=h*h*1e-12;
+    for(let i=0;i<len;i++){polygon[i]=i;tx[i]=p[loop[i]*3+u];ty[i]=p[loop[i]*3+w];}
+    const area=(a,b,c)=>sign*((tx[b]-tx[a])*(ty[c]-ty[a])-(ty[b]-ty[a])*(tx[c]-tx[a]));
+    // A diagonal between vertices on the same cube face could coincide with
+    // another cell's diagonal. Preserve only the original boundary edges.
+    function validDiagonal(a,c){const ia=3*loop[a],ic=3*loop[c];for(let k=0;k<3;k++){
+      const low=(k===0?x:k===1?y:z)*h-extent,high=low+h,tol=h*2e-5+1e-7;
+      if(Math.abs(p[ia+k]-low)<tol&&Math.abs(p[ic+k]-low)<tol||Math.abs(p[ia+k]-high)<tol&&Math.abs(p[ic+k]-high)<tol)return false;
+    }return true;}
+    if(len===4){
+      const a=validDiagonal(0,2)&&area(0,1,2)>eps&&area(0,2,3)>eps;
+      const b=validDiagonal(1,3)&&area(0,1,3)>eps&&area(1,2,3)>eps;
+      if(!a&&!b)return false;
+      const d02=(tx[0]-tx[2])**2+(ty[0]-ty[2])**2,d13=(tx[1]-tx[3])**2+(ty[1]-ty[3])**2;
+      if(a&&(!b||d02<=d13))indices.push(loop[0],loop[1],loop[2],loop[0],loop[2],loop[3]);
+      else indices.push(loop[0],loop[1],loop[3],loop[1],loop[2],loop[3]);
+      return true;
+    }
+    let count=len,used=0;
+    while(count>3){let best=-1,score=Infinity;
+      for(let j=0;j<count;j++){
+        const a=polygon[(j+count-1)%count],b=polygon[j],c=polygon[(j+1)%count];if(area(a,b,c)<=eps||!validDiagonal(a,c))continue;
+        let inside=false;for(let k=0;k<count;k++){const q=polygon[k];if(q===a||q===b||q===c)continue;if(area(a,b,q)>=-eps&&area(b,c,q)>=-eps&&area(c,a,q)>=-eps){inside=true;break;}}
+        const d=(tx[a]-tx[c])**2+(ty[a]-ty[c])**2;if(!inside&&d<score){best=j;score=d;}
+      }
+      if(best<0)return false;
+      tri[used++]=loop[polygon[(best+count-1)%count]];tri[used++]=loop[polygon[best]];tri[used++]=loop[polygon[(best+1)%count]];
+      for(let i=best;i<count-1;i++)polygon[i]=polygon[i+1];count--;
+    }
+    if(area(polygon[0],polygon[1],polygon[2])<=eps)return false;
+    tri[used++]=loop[polygon[0]];tri[used++]=loop[polygon[1]];tri[used++]=loop[polygon[2]];
+    for(let i=0;i<used;i+=3)indices.push(tri[i],tri[i+1],tri[i+2]);return true;
+  }
   const coord=(corner,axis)=>((axis===0?x:axis===1?y:z)+((corner>>axis)&1))*h-extent;
   function crossing(e){
     const [i,j]=EDGES[e],axis=e<4?0:e<8?1:2;
@@ -145,6 +185,7 @@ function* contour(field,o,{mesh=true,orbit=null,external=false,startZ=0,endZ=o.r
         }
         if(e!==start||len<3)throw Error('Invalid cube contour loop');
         if(len===3){indices.push(loop[0],loop[1],loop[2]);continue;}
+        if(o.compact&&compactLoop(len))continue;
         let px=0,py=0,pz=0;
         for(let i=0;i<len;i++){const q=3*loop[i];px+=position.data[q];py+=position.data[q+1];pz+=position.data[q+2];}
         const center=position.length/3;position.push(px/len,py/len,pz/len);

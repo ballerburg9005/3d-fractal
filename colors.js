@@ -1,4 +1,4 @@
-import {densityCellSize} from './resolution.js?v=8';
+import {densityCellSize} from './resolution.js?v=9';
 // Finite-scale surface density, not an exact pointwise Hausdorff dimension.
 // Count mixed-sign fine cells in nested neighborhoods using a coarse
 // 3D summed-volume table. D = log(C_large/C_small)/log(7/3).

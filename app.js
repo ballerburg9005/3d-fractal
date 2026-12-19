@@ -1,12 +1,13 @@
-import {boostedResolution} from './resolution.js?v=8';
-import {presets,getPreset,defaultOptions} from './fractals.js?v=8';
-import {Viewer} from './viewer.js?v=8';
-import {colorize,paletteColor} from './colors.js?v=8';
-import {toGLB,toOBJ,toPrintSTL,toPLY,download} from './exporters.js?v=8';
+import {makePrintOptions,meshBounds} from './print-tools.js?v=9';
+import {boostedResolution} from './resolution.js?v=9';
+import {presets,getPreset,defaultOptions} from './fractals.js?v=9';
+import {Viewer} from './viewer.js?v=9';
+import {colorize,paletteColor} from './colors.js?v=9';
+import {toGLB,toOBJ,toPrintSTL,toPLY,download} from './exporters.js?v=9';
 const $=id=>document.getElementById(id),all=s=>Array.from(document.querySelectorAll(s)),fmt=new Intl.NumberFormat();
 const keys=['iterations','power','detail','resolution','bounds','refine','iso','polish'];
 let viewer,worker=null,request=0,busy=false,sequenceBusy=false,result=null,generated=null,generatedSeconds=0,mode='mesh',color=[.278,.62,.565];
-let pending=null,pendingBaseResolution=null,generatedBaseResolution=null,lastOptions=null,requestedMode='mesh',frames=[],sequenceInfo=null,playTimer=null;
+let pending=null,pendingBaseResolution=null,generatedBaseResolution=null,pendingSource=null,generatedSource=null,lastOptions=null,requestedMode='mesh',frames=[],sequenceInfo=null,playTimer=null;
 const colorFromHex=s=>[1,3,5].map(i=>parseInt(s.slice(i,i+2),16)/255);
 const initialId=new URLSearchParams(location.search).get('fractal')||'bulb';
 let sharedGrid=128;
@@ -18,7 +19,8 @@ function cacheHint(){if(!sequenceInfo)$('cache-info').textContent=$('slice-count
 const equivalent=(a,b)=>Object.keys(a).every(k=>typeof a[k]==='number'?Math.abs(a[k]-b[k])<.00051:a[k]===b[k]);
 for(const [label,items] of [
   ['Escape-time fractals',presets.filter(p=>p.escape)],
-  ['3D-printing collection',presets.filter(p=>p.print)],
+  ['Sculptural fractals · new',presets.filter(p=>p.sculpture)],
+  ['3D-printing collection',presets.filter(p=>p.print&&!p.sculpture)],
   ['Classic geometric fractals',presets.filter(p=>!p.escape&&!p.print)]]){
   const group=document.createElement('optgroup');group.label=label;
   for(const p of items){const opt=document.createElement('option');opt.value=p.id;opt.textContent=p.name;group.append(opt);}
@@ -26,7 +28,7 @@ for(const [label,items] of [
 }
 function options(){
   const o={id:$('fractal').value};for(const k of keys)o[k]=Number($(k).value);
-  o.fieldMode=$('field-mode').value;o.adaptive=$('adaptive').checked;o.backend=$('backend').value;return o;
+  o.fieldMode=$('field-mode').value;o.adaptive=$('adaptive').checked;o.backend=$('backend').value;o.geometryLimit=Number($('geometry-limit').value);return o;
 }
 function range(k,min,max,step){const node=$(k);node.min=min;node.max=max;node.step=step;}
 function configure(id,values=null){
@@ -54,6 +56,7 @@ function configure(id,values=null){
   $('iso-label').textContent=p.escape?'Envelope (cells)':'Surface offset (cells)';
   for(const k of keys)if(Number.isFinite(o[k]))$(k).value=o[k];
   if(values&&['auto','gpu','webgl','cpu'].includes(values.backend))$('backend').value=values.backend;
+  if(values&&[50000000,100000000,150000000].includes(values.geometryLimit))$('geometry-limit').value=values.geometryLimit;
   $('field-mode').value=p.escape&&o.fieldMode==='escape'?'escape':'distance';$('adaptive').checked=!!o.adaptive&&p.escape;
   updateLabels();updateButtons();
 }
@@ -71,12 +74,14 @@ function updateLabels(){
     b.title='Tessellate '+fmt.format(n)+'³ cells ('+m+'× per axis; '+m**3+'× cells)';b.setAttribute('aria-label',b.title);
   });
   const shown=generated&&generated.resolution!==generatedBaseResolution&&generatedBaseResolution!==null;
-  const status=shown?'Showing '+fmt.format(generated.resolution)+'³ mesh ('+(generated.resolution/generatedBaseResolution)+'× grid).':'';
-  const changed=generated&&!equivalent(o,{...generated,resolution:generatedBaseResolution??generated.resolution});
-  $('dirty').textContent=[status,changed?'Settings changed — regenerate to apply.':''].filter(Boolean).join(' ');
+  const status=generated?.printOptimized?'Print optimized · '+fmt.format(generated.resolution)+'³ · '+generated.printFeatureMm+' mm detail target.':shown?'Showing '+fmt.format(generated.resolution)+'³ mesh.':'';
+  const changed=generated&&!equivalent(o,generatedSource??{...generated,resolution:generatedBaseResolution??generated.resolution});
+  const printChanged=generated?.printOptimized&&(Number($('print-size').value)!==generated.printSizeMm||Number($('print-feature').value)!==generated.printFeatureMm);
+  $('dirty').textContent=[status,changed?'Settings changed — regenerate to apply.':'',printChanged?'Print size/detail changed — optimize again.':''].filter(Boolean).join(' ');
 }
 function updateButtons(){
   all('[data-grid-multiplier]').forEach(b=>b.disabled=busy||!viewer);
+  $('optimize-print').disabled=busy||!viewer;
   $('sample').disabled=busy||!viewer;$('generate').disabled=busy||!viewer;$('cancel').hidden=!busy;
   $('precompute').disabled=busy||!viewer||$('fractal').value!=='quaternion';$('fractal').disabled=sequenceBusy;
   $('play-slices').disabled=busy||!sequenceInfo;$('slice-scrub').disabled=busy||!sequenceInfo;
@@ -93,12 +98,12 @@ function setMode(next){
   $('mode-tag').textContent=next==='points'?'Raw axis-edge point cloud':next==='wire'?'Triangle edges':'Triangle mesh';
   updateButtons();
 }
-function present(r,o,elapsed,next='mesh',forceFit=false,baseResolution=o.resolution){
-  result=r;generated=o;generatedBaseResolution=baseResolution;generatedSeconds=elapsed;
+function present(r,o,elapsed,next='mesh',forceFit=false,baseResolution=o.resolution,source=null){
+  result=r;generated=o;generatedSource=source;generatedBaseResolution=baseResolution;generatedSeconds=elapsed;
   const fit=forceFit||!viewer.result||!lastOptions||lastOptions.id!==o.id||lastOptions.bounds!==o.bounds;
   lastOptions=o;mode=next;viewer.mode=next;viewer.setGeometry(r,o.bounds,fit);
   setMode(next);
-  $('view-title').textContent=getPreset(o.id).name+(o.id==='quaternion'?' · W '+o.detail.toFixed(3):'')+(o.resolution!==baseResolution?' · '+fmt.format(o.resolution)+'³':'');
+  $('view-title').textContent=getPreset(o.id).name+(o.id==='quaternion'?' · W '+o.detail.toFixed(3):'')+(o.printOptimized?' · Print optimized':'')+(o.resolution!==baseResolution?' · '+fmt.format(o.resolution)+'³':'');
   $('vertices').textContent=fmt.format((r.pointPositions||r.positions).length/3);
   $('triangles').textContent=fmt.format(r.indices.length/3);
   $('samples').textContent=fmt.format(r.actualSamples??r.gridPoints);$('time').textContent=Number.isFinite(elapsed)?elapsed.toFixed(2)+' s':'Cached';
@@ -118,11 +123,15 @@ function present(r,o,elapsed,next='mesh',forceFit=false,baseResolution=o.resolut
   const renderer=(dbg&&gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL))||gl.getParameter(gl.RENDERER)||'not disclosed';
   $('compute-note').textContent=[r.fallback||r.backendNote||'', 'Viewport renderer: '+renderer].filter(Boolean).join(' · ');
   $('empty').hidden=!!r.positions.length;$('empty').textContent='No surface here. Choose another slice or adjust the fractal settings.';
-  $('warning').hidden=!r.boundaryInside;$('warning').textContent=r.boundaryInside?'Solid touches sampling bounds. Increase Half extent before exporting a closed mesh.':'';
+  const messages=[];
+  if(r.boundaryInside)messages.push('Solid touches sampling bounds. Increase Half extent before exporting a closed mesh.');
+  if(r.budgetRequested&&r.budgetRequested!==o.resolution)messages.push('Geometry budget: requested '+fmt.format(r.budgetRequested)+'³, completed '+fmt.format(o.resolution)+'³. Increase the geometry budget under Advanced settings if your system has enough RAM.');
+  if(r.printReport){messages.push('Print optimization: '+fmt.format(r.printReport.triangles)+' triangles · '+r.printReport.removed+' tiny disconnected shells removed · '+r.printReport.components+' remaining shell'+(r.printReport.components===1?'':'s')+'. Check minimum walls and supports in your slicer.');if(r.printReport.boundary||r.printReport.nonmanifold||r.printReport.inconsistent||r.printReport.degenerate)messages.push('Mesh audit: '+r.printReport.boundary+' open, '+r.printReport.nonmanifold+' nonmanifold, '+r.printReport.inconsistent+' inconsistent edges; '+r.printReport.degenerate+' degenerate faces. Repair before printing.');else if(r.indices.length)messages.push('Edge audit: closed, consistently wound.');if(o.printFloor==null)messages.push('A flat base could not be estimated; STL will still be placed on the bed.');}
+  $('warning').hidden=!messages.length;$('warning').textContent=messages.join(' ');
   updateColorAvailability();updateLabels();updateButtons();
 }
 function createWorker(){
-  worker=new Worker(new URL('./worker.js?v=8',import.meta.url),{type:'module'});
+  worker=new Worker(new URL('./worker.js?v=9',import.meta.url),{type:'module'});
   worker.onmessage=({data})=>{
     if(data.request!==request)return;
     if(data.type==='progress'){
@@ -142,7 +151,7 @@ function createWorker(){
       showFrame(nearest,true);updateButtons();return;
     }
     if(data.type==='result'){
-      busy=false;$('progress').hidden=true;present(data.result,pending,data.elapsed,data.mesh?requestedMode:'points',false,pendingBaseResolution);
+      busy=false;$('progress').hidden=true;if(data.requestedResolution!==data.options?.resolution)data.result.budgetRequested=data.requestedResolution;present(data.result,data.options??pending,data.elapsed,data.mesh?requestedMode:'points',false,pendingBaseResolution,pendingSource);
     }
   };
   worker.onerror=e=>fail(e.message||'Worker could not run. Serve the files over HTTP.');
@@ -155,10 +164,10 @@ function clearCache(){
 function fail(message){
   if(sequenceBusy)clearCache();busy=false;sequenceBusy=false;$('progress').hidden=true;$('warning').hidden=false;$('warning').textContent=message;updateButtons();
 }
-function run(mesh=true,useOptions=options(),next=mesh?'mesh':'points',baseResolution=useOptions.resolution){
+function run(mesh=true,useOptions=options(),next=mesh?'mesh':'points',baseResolution=useOptions.resolution,source=options()){
   if(!viewer||busy)return;stopPlayback();
   if(!worker)createWorker();
-  busy=true;pending={...useOptions};pendingBaseResolution=baseResolution;requestedMode=next;request++;
+  busy=true;pending={...useOptions};pendingBaseResolution=baseResolution;pendingSource=source;requestedMode=next;request++;
   $('backend-badge').textContent='Computing…';delete $('backend-badge').dataset.compute;
   $('progress').hidden=false;$('progress-text').textContent=mesh?'Preparing '+fmt.format(pending.resolution)+'³ tessellation…':'Preparing point samples…';$('progress-bar').value=0;
   $('export-status').textContent='';updateButtons();worker.postMessage({options:pending,mesh,request});
@@ -206,9 +215,19 @@ function spin(on){$('autorotate').checked=on;$('spin').setAttribute('aria-presse
 $('fractal').addEventListener('change',()=>{stopPlayback();configure($('fractal').value);});
 $('reset').onclick=()=>configure($('fractal').value);
 for(const k of keys)$(k).addEventListener('input',updateLabels);
-$('field-mode').onchange=updateLabels;$('backend').onchange=updateLabels;$('adaptive').onchange=updateLabels;
+$('print-size').oninput=updateLabels;$('print-feature').oninput=updateLabels;$('geometry-limit').onchange=updateLabels;$('field-mode').onchange=updateLabels;$('backend').onchange=updateLabels;$('adaptive').onchange=updateLabels;
 all('[data-resolution]').forEach(b=>b.onclick=()=>{$('resolution').value=b.dataset.resolution;updateLabels();});
 $('generate').onclick=()=>run(true);
+$('optimize-print').onclick=()=>{
+  if(!viewer||busy)return;
+  try{
+    const source=options(),size=Number($('print-size').value),feature=Number($('print-feature').value);
+    const shapeKeys=['id','iterations','power','detail','bounds','fieldMode','iso'];
+    const reference=generatedSource??generated;
+    const bounds=result?.positions.length&&reference&&shapeKeys.every(k=>source[k]===reference[k])?(generated?.printOptimized?generated.printSourceBounds:meshBounds(result.positions)):null;
+    run(true,makePrintOptions(source,size,feature,bounds),'mesh',source.resolution,source);
+  }catch(e){fail(e.message);}
+};
 all('[data-grid-multiplier]').forEach(b=>b.onclick=()=>{
   if(busy||!viewer)return;
   const o=options(),m=Number(b.dataset.gridMultiplier),n=boostedResolution(o.resolution,m);
@@ -244,7 +263,7 @@ all('[data-export]').forEach(b=>b.onclick=async()=>{
     else if(type==='stl'){const mm=Number($('print-size').value);if(!Number.isFinite(mm)||mm<1||mm>2000)throw Error('Choose an STL size between 1 and 2000 mm.');download(name+'-'+mm+'mm.stl',toPrintSTL(result,mm));}
     else if(type==='ply')download(name+'.ply',toPLY({...result,colors}));
     else if(type==='points')download(name+'-points.ply',toPLY({...result,positions:result.pointPositions||result.positions,colors:colorize(result,cm,pal,true)},true));
-    else download(name+'.json',JSON.stringify({version:2,...generated,baseResolution:generatedBaseResolution,color:$('custom-color').value,colorMode:cm,palette:pal},null,2),'application/json');
+    else download(name+'.json',JSON.stringify({version:2,...generated,baseResolution:generatedBaseResolution,source:generatedSource,color:$('custom-color').value,colorMode:cm,palette:pal},null,2),'application/json');
     status.textContent='Download requested.';
   }catch(e){status.textContent='Export failed: '+e.message;}
 });
@@ -254,10 +273,10 @@ $('import-preset').onchange=async e=>{
     const o=JSON.parse(await file.text());
     if(![1,2].includes(o.version)||!presets.some(p=>p.id===o.id)||keys.filter(k=>k!=='polish').some(k=>typeof o[k]!=='number'||!Number.isFinite(o[k])))throw Error('Invalid fractal preset.');
     if(o.version===1){o.iso=getPreset(o.id).escape?.35:o.iso/(2*o.bounds/o.resolution);o.fieldMode='distance';o.adaptive=getPreset(o.id).escape;}
-    configure(o.id,{...o,resolution:o.baseResolution??o.resolution});if(/^#[0-9a-f]{6}$/i.test(o.color))changeColor(o.color,false);
+    configure(o.id,{...o,...(o.source??{}),resolution:o.baseResolution??o.resolution});if(o.printOptimized){if(o.printSizeMm)$('print-size').value=o.printSizeMm;if(o.printFeatureMm)$('print-feature').value=o.printFeatureMm;}if(/^#[0-9a-f]{6}$/i.test(o.color))changeColor(o.color,false);
     if(['dimension','orbit','escape','solid'].includes(o.colorMode))$('color-mode').value=o.colorMode;
     if(['aurora','ember','spectrum','ice'].includes(o.palette))$('palette').value=o.palette;changeColorMode();
-    $('dirty').textContent='Preset loaded — regenerate to apply.'+(o.baseResolution&&o.resolution!==o.baseResolution?' Use '+(o.resolution/o.baseResolution)+'× for the saved mesh resolution.':'');$('export-status').textContent='Preset loaded.';
+    $('dirty').textContent='Preset loaded — regenerate to apply.'+(o.printOptimized?' Use Optimize for 3D print.':o.baseResolution&&[2,4,10].includes(o.resolution/o.baseResolution)?' Use '+(o.resolution/o.baseResolution)+'× for the saved mesh resolution.':'');$('export-status').textContent='Preset loaded.';
   }catch(err){$('export-status').textContent='Could not load preset: '+err.message;}
   e.target.value='';
 };

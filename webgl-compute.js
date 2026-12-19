@@ -1,7 +1,9 @@
+import {sculptGLSL} from './sculptural-shaders.js?v=9';
+import {surfaceIso} from './print-tools.js?v=9';
 // WebGL 2 numerical fallback. A float framebuffer is an array of numerical
 // results, not a rendered fractal image. The worker executes the same field
 // and edge root equations as the WebGPU backend using fragment shaders.
-import {fieldKinds as kinds} from './fractals.js?v=8';
+import {fieldKinds as kinds} from './fractals.js?v=9';
 const vertex=`#version 300 es
 void main(){
   vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));
@@ -11,14 +13,16 @@ export const fieldGLSL=`
 precision highp float;
 precision highp int;
 uniform int n,z0,iterations,refineSteps,kind,exactMode;
-uniform float extent,h,power,detail,iso;
+uniform float extent,h,power,detail,iso,printFloor;
 float boxDist(vec3 v,float size){
   vec3 q=abs(v)-vec3(size);
   return length(max(q,vec3(0.0)))+min(max(q.x,max(q.y,q.z)),0.0);
 }
 float fold(float v){return 2.0*clamp(v,-1.0,1.0)-v;}
+${sculptGLSL}
 // Use the signed field for geometry and return orbit attributes on demand.
 vec3 evaluate(vec3 pos,bool measure){
+  if(kind>=15)return vec3(sculpture(pos),0.0,0.0);
   if(kind==8)return vec3(length(pos)-1.0,0.0,0.0);
   if(kind==5){
     float d=boxDist(pos,1.0),s=1.0;
@@ -167,7 +171,7 @@ vec3 evaluate(vec3 pos,bool measure){
 float signedField(vec3 pos){
   float v=evaluate(pos,false).x-iso;
   if(isnan(v)||isinf(v))v=1000.0;
-  return v+h*1e-7;
+  return max(v,printFloor-pos.y)+h*1e-7;
 }
 vec3 targetPos(ivec2 xy){
   return vec3(float(xy.x),float(xy.y%n),float(xy.y/n+z0))*h-vec3(extent);
@@ -247,7 +251,7 @@ function getBackend(force=false){
       gl.linkProgram(p);
       if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error('WebGL program: '+gl.getProgramInfoLog(p));
       const uniforms={};
-      for(const k of ['n','z0','iterations','refineSteps','kind','exactMode','extent','h','power','detail','iso','fieldTex','posTex'])uniforms[k]=gl.getUniformLocation(p,k);
+      for(const k of ['n','z0','iterations','refineSteps','kind','exactMode','extent','h','power','detail','iso','printFloor','fieldTex','posTex'])uniforms[k]=gl.getUniformLocation(p,k);
       return {p,uniforms};
     }catch(e){gl.deleteProgram(p);throw e;}
     finally{shaders.forEach(s=>gl.deleteShader(s));}
@@ -262,7 +266,7 @@ function bindProgram(gl,p,o,z=0){
   const u=p.uniforms;gl.useProgram(p.p);
   const h=2*o.bounds/o.resolution;
   for(const [k,v] of Object.entries({n:o.resolution+1,z0:z,iterations:o.iterations,refineSteps:o.refine,kind:kinds.indexOf(o.id),exactMode:o.fieldMode==='escape'?1:0}))gl.uniform1i(u[k],v);
-  for(const [k,v] of Object.entries({extent:o.bounds,h,power:o.power,detail:o.detail,iso:o.fieldMode==='escape'?0:(o.iso??0)*h}))gl.uniform1f(u[k],v);
+  for(const [k,v] of Object.entries({extent:o.bounds,h,power:o.power,detail:o.detail,iso:surfaceIso(o),printFloor:o.printFloor??-1e6}))gl.uniform1f(u[k],v);
 }
 function texture(gl,width,height,internal,format,type,data=null){
   const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);

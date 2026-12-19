@@ -1,3 +1,4 @@
+import {sculpturalField} from './sculptural-fields.js?v=9';
 // Scalar fields: negative = solid, positive = empty. All coordinates are Y-up.
 export const presets = [
   { id:'bulb', name:'Mandelbulb', label:'Spherical power map', bounds:1.35, iterations:12, power:8, detail:0, escape:true, powerLabel:'Power', description:'The classic three-dimensional spherical power fractal.' },
@@ -14,10 +15,17 @@ export const presets = [
   { id:'cage', name:'Recursive cube cage', label:'Nested rounded struts', bounds:1.18, iterations:2, power:0, detail:0.13, detailLabel:'Strut radius', detailRange:[.08,.2,.005], maxDepth:4, resolution:128, refine:2, print:true, description:'A hierarchy of corner cubes joined by overlapping rounded frame members.', printHint:'Flat-bottomed frame; lower depths and thicker struts work best for FDM. Horizontal spans may need supports.' },
   { id:'rosette', name:'Twisted fractal rosette', label:'Multiscale harmonic relief', bounds:1.24, iterations:3, power:0, detail:0.40, detailLabel:'Twist (turns)', detailRange:[-1,1,.025], maxDepth:7, resolution:128, refine:3, print:true, description:'A solid ornamental tower with increasingly fine, self-similar radial flutes winding around its height.', printHint:'One solid body with a wide flat foot; a good starting choice for FDM, including low-support prints.' },
   { id:'crystal', name:'Octahedral fractal crystal', label:'Six-copy octahedral IFS', bounds:1.20, iterations:3, power:0, detail:0.044, detailLabel:'Contact thickness', detailRange:[.018,.09,.002], maxDepth:5, resolution:128, refine:2, print:true, description:'Six recursively shrunken octahedra form an angular crystal cluster with deliberately thickened contacts.', printHint:'Faceted ornament. Increase contact thickness and use supports if printing the pointy overhangs.' },
+  {id:'goldenbloom',name:'Icosahedral fractal bloom',label:'Golden-ratio recursive IFS',bounds:1.48,iterations:3,power:0,detail:.57,detailLabel:'Lobe radius',detailRange:[.52,.64,.005],maxDepth:5,refine:2,print:true,sculpture:true,description:'Twelve golden-ratio directions repeat into a densely faceted cluster of nested globes.',printHint:'A radial sculpture with a flattened bottom. Fine lobes may need supports.'},
+  {id:'geode',name:'Recursive perforated geode',label:'Golden-ratio spherical drilling',bounds:1.13,iterations:3,power:0,detail:.36,detailLabel:'Hole radius',detailRange:[.25,.42,.005],maxDepth:5,refine:3,print:true,sculpture:true,description:'An intricate sphere opened by successively smaller icosahedral cavities.',printHint:'Larger hole radii thin the walls. Inspect openings and interior overhangs.'},
+  {id:'mengerpyramid',name:'Menger temple pyramid',label:'Recursive square tunnels',bounds:1.16,iterations:3,power:0,detail:.30,detailLabel:'Tunnel width',detailRange:[.20,.36,.005],maxDepth:5,refine:2,print:true,sculpture:true,description:'A stepped pyramid intersected with recursively smaller cubic tunnels and a solid plinth.',printHint:'A broad flat base; the smallest tunnels may need to be enlarged for FDM.'},
+  {id:'schwarzorb',name:'Fractal Schwarz labyrinth orb',label:'Multiscale minimal-surface sheet',bounds:1.14,iterations:3,power:0,detail:.63,detailLabel:'Wall thickness',detailRange:[.45,.95,.01],maxDepth:5,refine:3,print:true,sculpture:true,description:'Curving, interconnected periodic sheets fold through a spherical form at several scales.',printHint:'Increase wall thickness for sturdier webs. Internal supports may be difficult to remove.'},
+  {id:'gothic',name:'Recursive Gothic lantern',label:'Hierarchical pointed arches',bounds:1.12,iterations:3,power:0,detail:.105,detailLabel:'Shell thickness',detailRange:[.07,.16,.005],maxDepth:5,refine:3,print:true,sculpture:true,description:'An eightfold fluted lantern punctured by tiers of shrinking pointed arches.',printHint:'Open through the center with solid end rings. Fine tracery may need a larger print.'},
+  {id:'nautilus',name:'Logarithmic fractal nautilus',label:'Self-similar spiral whorls',bounds:1.32,iterations:4,power:0,detail:.22,detailLabel:'Whorl thickness',detailRange:[.15,.30,.005],maxDepth:7,refine:3,print:true,sculpture:true,description:'A logarithmic sculptural spiral wrapped in successively finer radial ribs.',printHint:'An upright shell sculpture; inspect the thin inner curl and supports.'},
+  {id:'fractal_knot',name:'Fractal trefoil sculpture',label:'Multiscale ribbed torus knot',bounds:1.18,iterations:4,power:0,detail:.135,detailLabel:'Tube radius',detailRange:[.105,.19,.005],maxDepth:7,refine:3,print:true,sculpture:true,description:'Three interwoven loops with recursive harmonic ribs and a shallow flat cut at the base.',printHint:'A continuous knot. Supports may be required beneath the overhanging loops.'},
   { id:'sphere', name:'Sphere (reference)', label:'Analytic test surface', bounds:1.25, iterations:1, power:0, detail:0, description:'A non-fractal reference for checking surface extraction and normals.' },
 ];
 // Shader numeric IDs are stable, independent of the menu ordering.
-export const fieldKinds=['bulb','julia','box','ship','quaternion','menger','tetra','cross','sphere','sphereflake','coral','gyroid','cage','rosette','crystal'];
+export const fieldKinds=['bulb','julia','box','ship','quaternion','menger','tetra','cross','sphere','sphereflake','coral','gyroid','cage','rosette','crystal','goldenbloom','geode','mengerpyramid','schwarzorb','gothic','nautilus','fractal_knot'];
 export const getPreset = id => presets.find(p => p.id === id) || presets[0];
 const boxDistance = (x,y,z,r) => {
   const a=Math.abs(x)-r,b=Math.abs(y)-r,c=Math.abs(z)-r;
@@ -30,6 +38,7 @@ export function makeField(options) {
   const p=getPreset(options.id);
   const {id}=p;
   const iterations=options.iterations ?? p.iterations, power=options.power ?? p.power, detail=options.detail ?? p.detail;
+  const sculpture=sculpturalField(id,iterations,detail);if(sculpture)return sculpture;
   // Print-oriented fields are finite, closed solids, with thickness controls.
   // Folding only into a canonical child avoids evaluating exponentially many
   // copies. Reflections are symmetric at the fold planes.

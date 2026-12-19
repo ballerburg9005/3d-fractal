@@ -1,13 +1,15 @@
+import {sculptWGSL} from './sculptural-shaders.js?v=9';
+import {surfaceIso} from './print-tools.js?v=9';
 // WebGPU numerical backend. Sample slabs with a one-plane halo; refine
 // only crossing axis edges in a second parallel compute pass. The CPU
 // contourer still owns topology, winding, vertex welding and export.
-import {fieldKinds as kinds} from './fractals.js?v=8';
+import {fieldKinds as kinds} from './fractals.js?v=9';
 export const shader = /* wgsl */ `
 struct Params {
   n:u32, z0:u32, planes:u32, kind:u32,
   iterations:u32, refine:u32, escape:u32, pad:u32,
   extent:f32, h:f32, power:f32, detail:f32,
-  iso:f32, pad1:f32, pad2:f32, pad3:f32,
+  iso:f32, printFloor:f32, pad2:f32, pad3:f32,
 }
 @group(0) @binding(0) var<uniform> p:Params;
 @group(0) @binding(1) var<storage, read_write> samples:array<f32>;
@@ -16,7 +18,9 @@ fn boxDist(v:vec3f, size:f32)->f32 {
   let q=abs(v)-vec3f(size);
   return length(max(q,vec3f(0)))+min(max(q.x,max(q.y,q.z)),0.0);
 }
+${sculptWGSL}
 fn field(pos:vec3f)->f32 {
+  if(p.kind>=15u){return sculpture(pos);}
   if(p.kind==8u){return length(pos)-1.0;}
   if(p.kind==5u){
     var d=boxDist(pos,1.0); var s=1.0;
@@ -162,7 +166,7 @@ fn field(pos:vec3f)->f32 {
 fn signed(pos:vec3f)->f32{
   var v=field(pos)-p.iso;
   if(!(abs(v)<=3.4e38)){v=1e3;}
-  return v+p.h*1e-7;
+  return max(v,p.printFloor-pos.y)+p.h*1e-7;
 }
 fn gridPos(idx:u32)->vec3f{
   let n=p.n;
@@ -256,7 +260,7 @@ export async function createGpuSampler(o){
     const planes=Math.min(batch,n-z),halo=Math.min(planes+1,n-z),bytes=planes*nn*4,edgeBytes=planes*nn*12;
     const paramsData=new ArrayBuffer(64),u=new Uint32Array(paramsData),f=new Float32Array(paramsData);
     u.set([n,z,planes,kinds.indexOf(o.id),o.iterations,o.refine,o.fieldMode==='escape'?1:0]);
-    f.set([o.bounds,h,o.power,o.detail,o.fieldMode==='escape'?0:(o.iso??0)*h],8);
+    f.set([o.bounds,h,o.power,o.detail,surfaceIso(o),o.printFloor??-1e6],8);
     device.pushErrorScope('validation');
     let failure=null;
     try{

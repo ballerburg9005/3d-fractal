@@ -6,7 +6,7 @@ An interactive, dependency-free browser generator for actual point clouds and in
 
 ## Use
 
-Choose a fractal from the grouped menu: five escape-time sets, the six 3D-printing models below, three classic geometric sets, or the reference sphere. **Generate points** displays actual field crossings. **Tessellate mesh** polygonizes the same sampled field. The **2×, 4×, 10×** shortcuts tessellate once at that multiple of the base grid resolution per axis without changing the saved grid (128³ → 256³, 512³, 1280³). Builds at 1024³ or more ask for confirmation because 10× linear resolution means 1000× as many cells. Actual limits depend on browser RAM, GPU slab size, and the geometry safety budget. Both generation buttons (and Precompute 4D when Quaternion Julia is selected) stay in the sticky top toolbar while settings scroll. Grid resolution is shared across presets and remembered locally, with infrequently used field/refinement/compute controls collapsed at the bottom. Switch between Points, Surface and Wireframe. Left drag orbits, shift/right drag pans, scroll zooms.
+Choose a fractal from the grouped menu: five escape-time sets, the thirteen 3D-printing and sculptural models below, three classic geometric sets, or the reference sphere. **Generate points** displays actual field crossings. **Tessellate mesh** polygonizes the same sampled field. The **2×, 4×, 10×** shortcuts tessellate once at that multiple of the base grid resolution per axis without changing the saved grid (128³ → 256³, 512³, 1280³). Builds at 1024³ or more ask for confirmation because 10× linear resolution means 1000× as many cells. Actual limits depend on browser RAM, GPU slab size, and the geometry budget. Meshes at 512³ and above automatically use compact polygon triangulation where a safe cell-local diagonal is possible; this preserves the axis-edge samples and avoids many centroid vertices. The Advanced settings geometry budget can be increased from roughly 16M to 33M or 50M faces on high-RAM systems. If the geometry budget is reached, single builds automatically retry at a smaller actual grid and report the requested/completed values rather than returning a truncated surface. Both generation buttons (and Precompute 4D when Quaternion Julia is selected) stay in the sticky top toolbar while settings scroll. Grid resolution is shared across presets and remembered locally, with infrequently used field/refinement/compute controls collapsed at the bottom. Switch between Points, Surface and Wireframe. Left drag orbits, shift/right drag pans, scroll zooms.
 
 ### 3D-printing collection (version 6)
 
@@ -18,6 +18,18 @@ Six additional adjustable solid fields, with print-oriented defaults:
 - Recursive cube cage – nested cubes with connected rounded struts and a trimmed flat bottom.
 - Twisted fractal rosette – solid tower with multiscale fluting, twist control, and a broad flat foot.
 - Octahedral fractal crystal – six-copy octahedral IFS with adjustable contact thickness and a flattened bottom point.
+
+New sculptural collection:
+
+- Icosahedral fractal bloom — twelve golden-ratio directions in a recursive overlapping cluster.
+- Recursive perforated geode — shrinking golden-ratio spherical cavities.
+- Menger temple pyramid — nested cubic tunnels and a flat plinth.
+- Fractal Schwarz labyrinth orb — spherical multiscale periodic sheets.
+- Recursive Gothic lantern — eightfold fluted wall with nested pointed arches.
+- Logarithmic fractal nautilus — continuous expanding whorls with hierarchical ribs.
+- Fractal trefoil sculpture — continuous torus knot with harmonic relief.
+
+The top **Optimize for 3D print** button rebuilds the current fractal using the STL size and feature-width inputs (default 100 mm / 0.4 mm). It chooses a practical grid, uses an approximate positive distance offset, estimates a shallow flat base cut, uses compact triangulation and a 2M-face budget, removes only tiny disconnected shells, and audits edge incidence and winding. The result is a separate optimized geometry; the saved base grid and fractal controls remain unchanged. This is not a guaranteed minimum-wall, support-free or self-intersection-free certification: examine your slicer preview before printing.
 
 All use the same axis-edge tessellation and CPU/WebGPU/WebGL field equations. Default configurations are checked for closed consistent winding and connected mesh components at 64³ and 128³. Higher recursion, thin parts or coarse grids may create small separate shells or lose features; check the slicer preview and increase thickness/resolution as needed. Support requirements vary by model and printer.
 

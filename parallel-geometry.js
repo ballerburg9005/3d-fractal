@@ -1,5 +1,5 @@
-import {calculateNormals} from './mesher.js?v=8';
-export const GEOMETRY_BUDGET=50_000_000;
+import {geometryLimit} from './print-tools.js?v=9';
+import {calculateNormals} from './mesher.js?v=9';
 // Shared plane crossings are identified by the integer grid edge, not by
 // floating-point position or a distance tolerance. No cracks/duplicate seams.
 export function mergeSlabs(parts,o,mesh=true,progress=()=>{}){
@@ -10,7 +10,7 @@ export function mergeSlabs(parts,o,mesh=true,progress=()=>{}){
     const r=p.result,duplicates=p.startSeam.length/3;
     vertices+=r.positions.length/3-duplicates;rawVertices+=r.pointMap.length-duplicates;indexCount+=r.indices.length;
   }
-  if(Math.max(vertices*3,rawVertices*3,indexCount)>GEOMETRY_BUDGET)throw Error('Geometry exceeds the browser safety budget. Reduce grid resolution or fractal depth.');
+  if(Math.max(vertices*3,rawVertices*3,indexCount)>geometryLimit(o))throw Error('Geometry exceeds the browser safety budget. Reduce grid resolution or fractal depth.');
   const positions=new Float32Array(vertices*3),pointPositions=new Float32Array(rawVertices*3),pointMap=new Uint32Array(rawVertices),indices=new Uint32Array(indexCount);
   let vp=0,rp=0,ip=0,prior=new Map(),active=0,actualSamples=0,interior=0,boundaryInside=0;
   for(let j=0;j<parts.length;j++){

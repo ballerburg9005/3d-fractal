@@ -4,7 +4,7 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Generate point clouds and tessellate real 3D fractal meshes in your browser. Export GLB, OBJ, STL and PLY.">
   <title>3D Fractal — Surface workshop</title>
-  <link rel="stylesheet" href="./style.css?v=8">
+  <link rel="stylesheet" href="./style.css?v=9">
 </head>
 <body>
 <header class="topbar">
@@ -18,6 +18,7 @@
       <button class="button boost" data-grid-multiplier="4" title="Tessellate at four times the grid resolution">4×</button>
       <button class="button boost" data-grid-multiplier="10" title="Tessellate at ten times the grid resolution">10×</button>
     </div>
+    <button id="optimize-print" class="button print-action" title="Rebuild for the chosen STL size and minimum feature width">Optimize for 3D print</button>
     <button id="sample" class="button secondary">Generate points</button>
     <button id="precompute" class="button secondary" hidden>Precompute 4D</button>
     <button id="cancel" class="button secondary" hidden>Cancel</button>
@@ -62,6 +63,8 @@
       <div class="input-row"><label for="polish" title="Bounded Taubin smoothing after tessellation; raw point data is retained.">Mesh polish</label><output id="polish-val"></output><input type="range" id="polish" min="0" max="6" step="1" value="2"></div>
       <div class="select-row"><label for="backend">Compute</label><select id="backend"><option value="auto" selected>Auto · prefer GPU</option><option value="webgl">WebGL 2 compute</option><option value="gpu">WebGPU</option><option value="cpu">CPU</option></select></div>
       <p id="compute-hint" class="hint">Auto tries WebGPU, WebGL 2 compute, then CPU.</p>
+      <div class="select-row"><label for="geometry-limit">Geometry budget</label><select id="geometry-limit"><option value="50000000" selected>Standard · 16M faces</option><option value="100000000">High · 33M faces</option><option value="150000000">Extreme · 50M faces</option></select></div>
+      <p class="hint">Larger budgets demand extra browser RAM and GPU memory. Oversized builds retry at a smaller grid.</p>
       <label class="toggle" id="adaptive-row"><input type="checkbox" id="adaptive" checked> Skip distant empty blocks</label>
     </details>
   </aside>
@@ -107,6 +110,8 @@
       <button class="export primary-export" data-export="glb" disabled><span class="ext">GLB</span><span><b>Blender / glTF</b><small>Mesh, normals &amp; vertex colors</small></span><span class="download">↓</span></button>
       <button class="export" data-export="obj" disabled><span class="ext">OBJ</span><span><b>Wavefront</b><small>Indexed mesh &amp; normals</small></span><span class="download">↓</span></button>
       <div class="print-size-row"><label for="print-size">STL longest side (mm)</label><input id="print-size" type="number" min="1" max="2000" step="1" value="100"></div>
+      <div class="print-size-row"><label for="print-feature">Print feature width (mm)</label><input id="print-feature" type="number" min=".1" max="5" step=".05" value=".4"></div>
+      <p class="hint print-detail-hint">Used by Optimize for 3D print. Match your printer's practical detail size.</p>
       <button class="export" data-export="stl" disabled><span class="ext">STL</span><span><b>3D printing</b><small>Print size · Z-up · on bed</small></span><span class="download">↓</span></button>
       <button class="export" data-export="ply" disabled><span class="ext">PLY</span><span><b>Polygon mesh</b><small>Binary vertex &amp; face data</small></span><span class="download">↓</span></button>
       <button class="export" data-export="points" disabled><span class="ext">PLY</span><span><b>Point cloud</b><small>Raw surface vertices</small></span><span class="download">↓</span></button>
@@ -118,5 +123,5 @@
   </aside>
 </main>
 <footer><span>WebGPU / WebGL 2 / CPU computation · WebGL 2 rasterization · Axis-edge cube contours</span><span>Finite-resolution geometry, not ray tracing</span></footer>
-<script type="module" src="./app.js?v=8"></script>
+<script type="module" src="./app.js?v=9"></script>
 </body></html>
