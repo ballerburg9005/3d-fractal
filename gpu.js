@@ -1,9 +1,10 @@
-import {sculptWGSL} from './sculptural-shaders.js?v=9';
-import {surfaceIso} from './print-tools.js?v=9';
+import {surfaceObjectWGSL} from './surface-object-shaders.js?v=10';
+import {sculptWGSL} from './sculptural-shaders.js?v=10';
+import {surfaceIso} from './print-tools.js?v=10';
 // WebGPU numerical backend. Sample slabs with a one-plane halo; refine
 // only crossing axis edges in a second parallel compute pass. The CPU
 // contourer still owns topology, winding, vertex welding and export.
-import {fieldKinds as kinds} from './fractals.js?v=9';
+import {fieldKinds as kinds} from './fractals.js?v=10';
 export const shader = /* wgsl */ `
 struct Params {
   n:u32, z0:u32, planes:u32, kind:u32,
@@ -19,7 +20,9 @@ fn boxDist(v:vec3f, size:f32)->f32 {
   return length(max(q,vec3f(0)))+min(max(q.x,max(q.y,q.z)),0.0);
 }
 ${sculptWGSL}
+${surfaceObjectWGSL}
 fn field(pos:vec3f)->f32 {
+  if(p.kind>=22u){return surfaceObject(pos);}
   if(p.kind>=15u){return sculpture(pos);}
   if(p.kind==8u){return length(pos)-1.0;}
   if(p.kind==5u){

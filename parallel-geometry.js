@@ -1,5 +1,5 @@
-import {geometryLimit} from './print-tools.js?v=9';
-import {calculateNormals} from './mesher.js?v=9';
+import {geometryLimit} from './print-tools.js?v=10';
+import {calculateNormals} from './mesher.js?v=10';
 // Shared plane crossings are identified by the integer grid edge, not by
 // floating-point position or a distance tolerance. No cracks/duplicate seams.
 export function mergeSlabs(parts,o,mesh=true,progress=()=>{}){

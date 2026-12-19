@@ -1,9 +1,9 @@
-import {makePrintOptions,meshBounds} from './print-tools.js?v=9';
-import {boostedResolution} from './resolution.js?v=9';
-import {presets,getPreset,defaultOptions} from './fractals.js?v=9';
-import {Viewer} from './viewer.js?v=9';
-import {colorize,paletteColor} from './colors.js?v=9';
-import {toGLB,toOBJ,toPrintSTL,toPLY,download} from './exporters.js?v=9';
+import {makePrintOptions,meshBounds} from './print-tools.js?v=10';
+import {boostedResolution} from './resolution.js?v=10';
+import {presets,getPreset,defaultOptions} from './fractals.js?v=10';
+import {Viewer} from './viewer.js?v=10';
+import {colorize,paletteColor} from './colors.js?v=10';
+import {toGLB,toOBJ,toPrintSTL,toPLY,download} from './exporters.js?v=10';
 const $=id=>document.getElementById(id),all=s=>Array.from(document.querySelectorAll(s)),fmt=new Intl.NumberFormat();
 const keys=['iterations','power','detail','resolution','bounds','refine','iso','polish'];
 let viewer,worker=null,request=0,busy=false,sequenceBusy=false,result=null,generated=null,generatedSeconds=0,mode='mesh',color=[.278,.62,.565];
@@ -19,8 +19,9 @@ function cacheHint(){if(!sequenceInfo)$('cache-info').textContent=$('slice-count
 const equivalent=(a,b)=>Object.keys(a).every(k=>typeof a[k]==='number'?Math.abs(a[k]-b[k])<.00051:a[k]===b[k]);
 for(const [label,items] of [
   ['Escape-time fractals',presets.filter(p=>p.escape)],
-  ['Sculptural fractals · new',presets.filter(p=>p.sculpture)],
-  ['3D-printing collection',presets.filter(p=>p.print&&!p.sculpture)],
+  ['Surface fractals & functional prints',presets.filter(p=>p.object)],
+  ['Sculptural fractals',presets.filter(p=>p.sculpture)],
+  ['3D-printing collection',presets.filter(p=>p.print&&!p.sculpture&&!p.object)],
   ['Classic geometric fractals',presets.filter(p=>!p.escape&&!p.print)]]){
   const group=document.createElement('optgroup');group.label=label;
   for(const p of items){const opt=document.createElement('option');opt.value=p.id;opt.textContent=p.name;group.append(opt);}
@@ -131,7 +132,7 @@ function present(r,o,elapsed,next='mesh',forceFit=false,baseResolution=o.resolut
   updateColorAvailability();updateLabels();updateButtons();
 }
 function createWorker(){
-  worker=new Worker(new URL('./worker.js?v=9',import.meta.url),{type:'module'});
+  worker=new Worker(new URL('./worker.js?v=10',import.meta.url),{type:'module'});
   worker.onmessage=({data})=>{
     if(data.request!==request)return;
     if(data.type==='progress'){

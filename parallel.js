@@ -1,10 +1,10 @@
-import {geometryLimit} from './print-tools.js?v=9';
-import {mergeSlabs,planParallel} from './parallel-geometry.js?v=9';
-import {contourCubes,contourGpu} from './cubes.js?v=9';
+import {geometryLimit} from './print-tools.js?v=10';
+import {mergeSlabs,planParallel} from './parallel-geometry.js?v=10';
+import {contourCubes,contourGpu} from './cubes.js?v=10';
 let pool=[],serial=0;
 export function disposePool(){for(const w of pool)w.terminate();pool=[];}
 function getPool(count){
-  while(pool.length<count)pool.push(new Worker(new URL('./slab-worker.js?v=9',import.meta.url),{type:'module'}));
+  while(pool.length<count)pool.push(new Worker(new URL('./slab-worker.js?v=10',import.meta.url),{type:'module'}));
   while(pool.length>count)pool.pop().terminate();
   return pool;
 }

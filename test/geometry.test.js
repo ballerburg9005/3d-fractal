@@ -350,3 +350,35 @@ test('oversized builds automatically retry a smaller exact grid and report the r
     assert.equal(built.requestedResolution,64);assert.ok(built.attempts>0);assert.equal(attempted[0],64);assert.ok(built.options.resolution<64);assert.equal(built.result.gridPoints,(built.options.resolution+1)**3);assert.equal(topology(built.result).boundary,0);
   }finally{delete globalThis.self;}
 });
+
+import {hilbertIndex} from '../surface-objects.js';
+test('Hilbert relief uses a continuous bijective space-filling path at every exposed order',()=>{
+  for(let depth=1;depth<=5;depth++){
+    const n=1<<depth,ordered=new Array(n*n);
+    for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+      const i=hilbertIndex(x,y,n);assert.ok(i>=0&&i<n*n);assert.equal(ordered[i],undefined);ordered[i]=[x,y];
+    }
+    for(let i=1;i<ordered.length;i++)assert.equal(Math.abs(ordered[i][0]-ordered[i-1][0])+Math.abs(ordered[i][1]-ordered[i-1][1]),1);
+  }
+});
+test('surface-constrained print objects have real hollow cavities and solid platforms',()=>{
+  for(const id of ['barkvase','kochvase','fractal_bowl']){
+    const o=defaultOptions(id),f=makeField(o);
+    assert.ok(f(0,.36,0)>0,id+' cavity');assert.ok(f(0,id==='fractal_bowl'?-.48:-.89,0)<0,id+' solid floor');
+  }
+  for(const id of ['barkstand','branchstand']){
+    const f=makeField(defaultOptions(id));assert.ok(f(0,-.90,0)<0,id+' foot');assert.ok(f(.25,.88,0)<0,id+' platform');assert.ok(f(0,.99,0)>0,id+' flat top ends');
+  }
+  const woven=makeField(defaultOptions('torusweave')),lace=makeField(defaultOptions('toruslace'));
+  assert.ok(woven(0,0,0)>0);assert.ok(woven(.67,0,0)<0);assert.ok(lace(0,0,0)>0);assert.ok(lace(.65,0,0)>0,'hollow tube interior');
+  const a=.5*2*Math.PI/10,v=.5*2*Math.PI/4,R=.65+.255*Math.cos(v);assert.ok(lace(R*Math.cos(a),.255*Math.sin(v),R*Math.sin(a))<0,'intact lace ligament');
+  assert.ok(lace(.65+.255,0,0)>0,'actual through-wall aperture');
+});
+
+test('compact print tessellation retains connected closed meshes for new surface objects',()=>{
+  for(const p of presets.filter(p=>p.object)){
+    const o={...defaultOptions(p.id),resolution:64,compact:true},m=contourCubes(makeField(o),o).result,t=topology(m);
+    assert.ok(m.indices.length,p.id);assert.equal(m.boundaryInside,0,p.id);
+    assert.equal(componentCount(m),1,p.id+' connected');assert.equal(t.boundary,0,p.id+' boundary');assert.equal(t.nonmanifold,0,p.id+' nonmanifold');assert.equal(t.inconsistent,0,p.id+' winding');assert.ok(t.volume>0,p.id+' volume');
+  }
+});

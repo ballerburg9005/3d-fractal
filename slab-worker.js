@@ -1,5 +1,5 @@
-import {makeDistanceField} from './distance.js?v=9';
-import {contourCubes,contourPlanes} from './cubes.js?v=9';
+import {makeDistanceField} from './distance.js?v=10';
+import {contourCubes,contourPlanes} from './cubes.js?v=10';
 let savedKey='',field;
 self.onmessage=({data})=>{
   const {options,settings,planes,id}=data;let last=0;

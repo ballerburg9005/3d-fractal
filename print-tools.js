@@ -1,6 +1,6 @@
 // Printer-scale options and compact shell cleanup. Offsets are approximate
 // because escape-time distance estimators are not exact signed distances.
-import {calculateNormals} from './mesher.js?v=9';
+import {calculateNormals} from './mesher.js?v=10';
 export const DEFAULT_GEOMETRY_LIMIT=50_000_000;
 export function geometryLimit(o){return Math.max(300,Math.min(150_000_000,Math.floor(o.geometryLimit??DEFAULT_GEOMETRY_LIMIT)));}
 export function surfaceIso(o){return (o.fieldMode==='escape'?0:(o.iso??0)*2*o.bounds/o.resolution)+(o.printOffset??0);}

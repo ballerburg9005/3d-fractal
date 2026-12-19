@@ -6,7 +6,7 @@ An interactive, dependency-free browser generator for actual point clouds and in
 
 ## Use
 
-Choose a fractal from the grouped menu: five escape-time sets, the thirteen 3D-printing and sculptural models below, three classic geometric sets, or the reference sphere. **Generate points** displays actual field crossings. **Tessellate mesh** polygonizes the same sampled field. The **2×, 4×, 10×** shortcuts tessellate once at that multiple of the base grid resolution per axis without changing the saved grid (128³ → 256³, 512³, 1280³). Builds at 1024³ or more ask for confirmation because 10× linear resolution means 1000× as many cells. Actual limits depend on browser RAM, GPU slab size, and the geometry budget. Meshes at 512³ and above automatically use compact polygon triangulation where a safe cell-local diagonal is possible; this preserves the axis-edge samples and avoids many centroid vertices. The Advanced settings geometry budget can be increased from roughly 16M to 33M or 50M faces on high-RAM systems. If the geometry budget is reached, single builds automatically retry at a smaller actual grid and report the requested/completed values rather than returning a truncated surface. Both generation buttons (and Precompute 4D when Quaternion Julia is selected) stay in the sticky top toolbar while settings scroll. Grid resolution is shared across presets and remembered locally, with infrequently used field/refinement/compute controls collapsed at the bottom. Switch between Points, Surface and Wireframe. Left drag orbits, shift/right drag pans, scroll zooms.
+Choose a fractal from the grouped menu: five escape-time sets, the twenty-three 3D-printing, surface and sculptural models below, three classic geometric sets, or the reference sphere. **Generate points** displays actual field crossings. **Tessellate mesh** polygonizes the same sampled field. The **2×, 4×, 10×** shortcuts tessellate once at that multiple of the base grid resolution per axis without changing the saved grid (128³ → 256³, 512³, 1280³). Builds at 1024³ or more ask for confirmation because 10× linear resolution means 1000× as many cells. Actual limits depend on browser RAM, GPU slab size, and the geometry budget. Meshes at 512³ and above automatically use compact polygon triangulation where a safe cell-local diagonal is possible; this preserves the axis-edge samples and avoids many centroid vertices. The Advanced settings geometry budget can be increased from roughly 16M to 33M or 50M faces on high-RAM systems. If the geometry budget is reached, single builds automatically retry at a smaller actual grid and report the requested/completed values rather than returning a truncated surface. Both generation buttons (and Precompute 4D when Quaternion Julia is selected) stay in the sticky top toolbar while settings scroll. Grid resolution is shared across presets and remembered locally, with infrequently used field/refinement/compute controls collapsed at the bottom. Switch between Points, Surface and Wireframe. Left drag orbits, shift/right drag pans, scroll zooms.
 
 ### 3D-printing collection (version 6)
 
@@ -19,7 +19,22 @@ Six additional adjustable solid fields, with print-oriented defaults:
 - Twisted fractal rosette – solid tower with multiscale fluting, twist control, and a broad flat foot.
 - Octahedral fractal crystal – six-copy octahedral IFS with adjustable contact thickness and a flattened bottom point.
 
-New sculptural collection:
+Surface fractals & functional prints (all are finite volumes, not point clouds or raytraced images):
+
+- **Fractal tree-bark pedestal** — multiscale cylindrical bark with root flare, flat foot and top platform.
+- **Forked tree platform** — three sweeping limbs fork into finer supports under a circular plate.
+- **Fractal bark vessel** — hollow cylindrical bark relief with a solid bottom.
+- **Koch-fold spiral vase** — angular recursive folds mapped around a smooth open vessel.
+- **Fractal shell bowl** — radial scalloped relief, opening and solid base.
+- **Brain coral fractal sphere** — multiscale periodic ridges on a sphere, without a UV seam.
+- **Recursive dragon egg** — hierarchical overlapping scale relief on a tapered sphere.
+- **Fractal woven toroid** — braided periodic relief in both toroidal angles.
+- **Sierpiński lace torus** — hollow ring with a hierarchy of doubly periodic carpet apertures.
+- **Hilbert labyrinth coaster** — authentic recursively ordered space-filling curve raised on a plate.
+
+These are printable-geometry starting points, not load-rated stands, sealed food/liquid containers, or certified electrical/lighting components. Scale and inspect supports, wall thickness and stability for your use.
+
+Sculptural collection:
 
 - Icosahedral fractal bloom — twelve golden-ratio directions in a recursive overlapping cluster.
 - Recursive perforated geode — shrinking golden-ratio spherical cavities.

@@ -1,9 +1,10 @@
-import {sculptGLSL} from './sculptural-shaders.js?v=9';
-import {surfaceIso} from './print-tools.js?v=9';
+import {surfaceObjectGLSL} from './surface-object-shaders.js?v=10';
+import {sculptGLSL} from './sculptural-shaders.js?v=10';
+import {surfaceIso} from './print-tools.js?v=10';
 // WebGL 2 numerical fallback. A float framebuffer is an array of numerical
 // results, not a rendered fractal image. The worker executes the same field
 // and edge root equations as the WebGPU backend using fragment shaders.
-import {fieldKinds as kinds} from './fractals.js?v=9';
+import {fieldKinds as kinds} from './fractals.js?v=10';
 const vertex=`#version 300 es
 void main(){
   vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));
@@ -20,8 +21,10 @@ float boxDist(vec3 v,float size){
 }
 float fold(float v){return 2.0*clamp(v,-1.0,1.0)-v;}
 ${sculptGLSL}
+${surfaceObjectGLSL}
 // Use the signed field for geometry and return orbit attributes on demand.
 vec3 evaluate(vec3 pos,bool measure){
+  if(kind>=22)return vec3(surfaceObject(pos),0.0,0.0);
   if(kind>=15)return vec3(sculpture(pos),0.0,0.0);
   if(kind==8)return vec3(length(pos)-1.0,0.0,0.0);
   if(kind==5){

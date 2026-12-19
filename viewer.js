@@ -1,5 +1,5 @@
-import {meshEdges} from './mesher.js?v=9';
-import {colorize} from './colors.js?v=9';
+import {meshEdges} from './mesher.js?v=10';
+import {colorize} from './colors.js?v=10';
 const vertex=`#version 300 es
 precision highp float;
 layout(location=0) in vec3 position;

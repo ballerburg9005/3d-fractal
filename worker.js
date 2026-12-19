@@ -1,11 +1,11 @@
-import {cleanPrintMesh,nextBudgetGrid,auditPrintTopology,makePrintOptions,meshBounds} from './print-tools.js?v=9';
-import {makeDistanceField} from './distance.js?v=9';
-import {contourCubes} from './cubes.js?v=9';
-import {contourParallel} from './parallel.js?v=9';
-import {polishSurface,calculateNormals} from './mesher.js?v=9';
-import {makeAttributes} from './colors.js?v=9';
-import {createGpuSampler} from './gpu.js?v=9';
-import {createWebGLSampler,measureWebGLOrbits} from './webgl-compute.js?v=9';
+import {cleanPrintMesh,nextBudgetGrid,auditPrintTopology,makePrintOptions,meshBounds} from './print-tools.js?v=10';
+import {makeDistanceField} from './distance.js?v=10';
+import {contourCubes} from './cubes.js?v=10';
+import {contourParallel} from './parallel.js?v=10';
+import {polishSurface,calculateNormals} from './mesher.js?v=10';
+import {makeAttributes} from './colors.js?v=10';
+import {createGpuSampler} from './gpu.js?v=10';
+import {createWebGLSampler,measureWebGLOrbits} from './webgl-compute.js?v=10';
 let webgpuFailure=null,webglFailure=null;
 export async function generate(o,mesh,progress=()=>{},useGpu=true){
   o={...o,compact:o.compact??(mesh&&o.resolution>=512)};
