@@ -1,7 +1,7 @@
 // WebGPU numerical backend. Sample slabs with a one-plane halo; refine
 // only crossing axis edges in a second parallel compute pass. The CPU
 // contourer still owns topology, winding, vertex welding and export.
-import {fieldKinds as kinds} from './fractals.js?v=7';
+import {fieldKinds as kinds} from './fractals.js?v=8';
 export const shader = /* wgsl */ `
 struct Params {
   n:u32, z0:u32, planes:u32, kind:u32,
@@ -231,6 +231,8 @@ export async function createGpuSampler(o){
   const maxPoints=Math.min(Math.floor(device.limits.maxStorageBufferBindingSize/12),device.limits.maxComputeWorkgroupsPerDimension*128,2**21);
   const batch=Math.max(1,Math.min(n,16,Math.floor(maxPoints/nn)-1));
   const doRefine=o.refine>0, sampleSize=4*nn*Math.min(n,batch+1), edgeSize=12*nn*batch;
+  const limit=Math.min(device.limits.maxBufferSize,device.limits.maxStorageBufferBindingSize);
+  if(sampleSize>limit||(doRefine&&edgeSize>limit)||Math.ceil(nn*Math.min(n,batch+1)/128)>device.limits.maxComputeWorkgroupsPerDimension)throw Error('Grid exceeds WebGPU slab limits');
   const buf=(size,usage)=>device.createBuffer({size,usage});
   const U=GPUBufferUsage;
   const allocated=[];

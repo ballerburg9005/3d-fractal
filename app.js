@@ -1,11 +1,12 @@
-import {presets,getPreset,defaultOptions} from './fractals.js?v=7';
-import {Viewer} from './viewer.js?v=7';
-import {colorize,paletteColor} from './colors.js?v=7';
-import {toGLB,toOBJ,toPrintSTL,toPLY,download} from './exporters.js?v=7';
+import {boostedResolution} from './resolution.js?v=8';
+import {presets,getPreset,defaultOptions} from './fractals.js?v=8';
+import {Viewer} from './viewer.js?v=8';
+import {colorize,paletteColor} from './colors.js?v=8';
+import {toGLB,toOBJ,toPrintSTL,toPLY,download} from './exporters.js?v=8';
 const $=id=>document.getElementById(id),all=s=>Array.from(document.querySelectorAll(s)),fmt=new Intl.NumberFormat();
 const keys=['iterations','power','detail','resolution','bounds','refine','iso','polish'];
 let viewer,worker=null,request=0,busy=false,sequenceBusy=false,result=null,generated=null,generatedSeconds=0,mode='mesh',color=[.278,.62,.565];
-let pending=null,lastOptions=null,requestedMode='mesh',frames=[],sequenceInfo=null,playTimer=null;
+let pending=null,pendingBaseResolution=null,generatedBaseResolution=null,lastOptions=null,requestedMode='mesh',frames=[],sequenceInfo=null,playTimer=null;
 const colorFromHex=s=>[1,3,5].map(i=>parseInt(s.slice(i,i+2),16)/255);
 const initialId=new URLSearchParams(location.search).get('fractal')||'bulb';
 let sharedGrid=128;
@@ -65,9 +66,17 @@ function updateLabels(){
   $('compute-hint').textContent=o.backend==='cpu'?'CPU field sampling with optional exterior skips.':o.backend==='gpu'?'Require WebGPU; samples all grid locations.':o.backend==='webgl'?'Require WebGL 2 float-texture compute.':'Auto tries WebGPU, WebGL 2 compute, then CPU.';
   $('gridhint').textContent=fmt.format((o.resolution+1)**3)+' grid locations · '+(2*o.bounds/o.resolution).toFixed(4)+' unit spacing'+(o.resolution>=384?' · may take minutes':'');
   all('[data-resolution]').forEach(b=>b.classList.toggle('active',Number(b.dataset.resolution)===o.resolution));
-  $('dirty').textContent=generated&&!equivalent(o,generated)?'Settings changed — regenerate to apply.':'';
+  all('[data-grid-multiplier]').forEach(b=>{
+    const m=Number(b.dataset.gridMultiplier),n=boostedResolution(sharedGrid,m);
+    b.title='Tessellate '+fmt.format(n)+'³ cells ('+m+'× per axis; '+m**3+'× cells)';b.setAttribute('aria-label',b.title);
+  });
+  const shown=generated&&generated.resolution!==generatedBaseResolution&&generatedBaseResolution!==null;
+  const status=shown?'Showing '+fmt.format(generated.resolution)+'³ mesh ('+(generated.resolution/generatedBaseResolution)+'× grid).':'';
+  const changed=generated&&!equivalent(o,{...generated,resolution:generatedBaseResolution??generated.resolution});
+  $('dirty').textContent=[status,changed?'Settings changed — regenerate to apply.':''].filter(Boolean).join(' ');
 }
 function updateButtons(){
+  all('[data-grid-multiplier]').forEach(b=>b.disabled=busy||!viewer);
   $('sample').disabled=busy||!viewer;$('generate').disabled=busy||!viewer;$('cancel').hidden=!busy;
   $('precompute').disabled=busy||!viewer||$('fractal').value!=='quaternion';$('fractal').disabled=sequenceBusy;
   $('play-slices').disabled=busy||!sequenceInfo;$('slice-scrub').disabled=busy||!sequenceInfo;
@@ -84,12 +93,12 @@ function setMode(next){
   $('mode-tag').textContent=next==='points'?'Raw axis-edge point cloud':next==='wire'?'Triangle edges':'Triangle mesh';
   updateButtons();
 }
-function present(r,o,elapsed,next='mesh',forceFit=false){
-  result=r;generated=o;generatedSeconds=elapsed;
+function present(r,o,elapsed,next='mesh',forceFit=false,baseResolution=o.resolution){
+  result=r;generated=o;generatedBaseResolution=baseResolution;generatedSeconds=elapsed;
   const fit=forceFit||!viewer.result||!lastOptions||lastOptions.id!==o.id||lastOptions.bounds!==o.bounds;
   lastOptions=o;mode=next;viewer.mode=next;viewer.setGeometry(r,o.bounds,fit);
   setMode(next);
-  $('view-title').textContent=getPreset(o.id).name+(o.id==='quaternion'?' · W '+o.detail.toFixed(3):'');
+  $('view-title').textContent=getPreset(o.id).name+(o.id==='quaternion'?' · W '+o.detail.toFixed(3):'')+(o.resolution!==baseResolution?' · '+fmt.format(o.resolution)+'³':'');
   $('vertices').textContent=fmt.format((r.pointPositions||r.positions).length/3);
   $('triangles').textContent=fmt.format(r.indices.length/3);
   $('samples').textContent=fmt.format(r.actualSamples??r.gridPoints);$('time').textContent=Number.isFinite(elapsed)?elapsed.toFixed(2)+' s':'Cached';
@@ -100,7 +109,7 @@ function present(r,o,elapsed,next='mesh',forceFit=false){
   $('compute-timings').textContent=t?[
     t.init>0.02?'Setup '+t.init.toFixed(2)+' s':'',
     gpu?'GPU field/readback '+t.gpu.toFixed(2)+' s':'',
-    (gpu?'CPU contour':'CPU field & contour')+' '+t.contour.toFixed(2)+' s',
+    (gpu&&r.threads>1?'GPU + parallel contour wall '+t.pipeline.toFixed(2)+' s':(gpu?'CPU contour':'CPU field & contour')+' '+t.contour.toFixed(2)+' s')+(r.threads?' · '+r.threads+' CPU worker'+(r.threads===1?'':'s')+(r.requestedThreads>r.threads?' (target '+r.requestedThreads+')':''):''),
     t.polish>0?'Polish '+t.polish.toFixed(2)+' s':'',
     t.gpuColor>0?'GPU orbit '+t.gpuColor.toFixed(2)+' s':'',
     'CPU colors '+t.color.toFixed(2)+' s'
@@ -113,7 +122,7 @@ function present(r,o,elapsed,next='mesh',forceFit=false){
   updateColorAvailability();updateLabels();updateButtons();
 }
 function createWorker(){
-  worker=new Worker(new URL('./worker.js?v=7',import.meta.url),{type:'module'});
+  worker=new Worker(new URL('./worker.js?v=8',import.meta.url),{type:'module'});
   worker.onmessage=({data})=>{
     if(data.request!==request)return;
     if(data.type==='progress'){
@@ -133,7 +142,7 @@ function createWorker(){
       showFrame(nearest,true);updateButtons();return;
     }
     if(data.type==='result'){
-      busy=false;$('progress').hidden=true;present(data.result,pending,data.elapsed,data.mesh?requestedMode:'points');
+      busy=false;$('progress').hidden=true;present(data.result,pending,data.elapsed,data.mesh?requestedMode:'points',false,pendingBaseResolution);
     }
   };
   worker.onerror=e=>fail(e.message||'Worker could not run. Serve the files over HTTP.');
@@ -146,12 +155,12 @@ function clearCache(){
 function fail(message){
   if(sequenceBusy)clearCache();busy=false;sequenceBusy=false;$('progress').hidden=true;$('warning').hidden=false;$('warning').textContent=message;updateButtons();
 }
-function run(mesh=true,useOptions=options(),next=mesh?'mesh':'points'){
+function run(mesh=true,useOptions=options(),next=mesh?'mesh':'points',baseResolution=useOptions.resolution){
   if(!viewer||busy)return;stopPlayback();
   if(!worker)createWorker();
-  busy=true;pending={...useOptions};requestedMode=next;request++;
+  busy=true;pending={...useOptions};pendingBaseResolution=baseResolution;requestedMode=next;request++;
   $('backend-badge').textContent='Computing…';delete $('backend-badge').dataset.compute;
-  $('progress').hidden=false;$('progress-text').textContent=mesh?'Preparing tessellation…':'Preparing point samples…';$('progress-bar').value=0;
+  $('progress').hidden=false;$('progress-text').textContent=mesh?'Preparing '+fmt.format(pending.resolution)+'³ tessellation…':'Preparing point samples…';$('progress-bar').value=0;
   $('export-status').textContent='';updateButtons();worker.postMessage({options:pending,mesh,request});
 }
 function cancel(){
@@ -199,7 +208,13 @@ $('reset').onclick=()=>configure($('fractal').value);
 for(const k of keys)$(k).addEventListener('input',updateLabels);
 $('field-mode').onchange=updateLabels;$('backend').onchange=updateLabels;$('adaptive').onchange=updateLabels;
 all('[data-resolution]').forEach(b=>b.onclick=()=>{$('resolution').value=b.dataset.resolution;updateLabels();});
-$('generate').onclick=()=>run(true);$('sample').onclick=()=>run(false);$('cancel').onclick=cancel;
+$('generate').onclick=()=>run(true);
+all('[data-grid-multiplier]').forEach(b=>b.onclick=()=>{
+  if(busy||!viewer)return;
+  const o=options(),m=Number(b.dataset.gridMultiplier),n=boostedResolution(o.resolution,m);
+  if(n>=1024&&!confirm('Tessellate a '+fmt.format(n)+'³ grid ('+fmt.format(n**3)+' cells)?\nThis is '+m**3+'× the base cell count. It may take a long time and substantial RAM; the browser may hit its geometry or GPU limits.'))return;
+  run(true,{...o,resolution:n},'mesh',o.resolution);
+});$('sample').onclick=()=>run(false);$('cancel').onclick=cancel;
 $('precompute').onclick=runSequence;$('clear-cache').onclick=clearCache;
 for(const k of ['slice-count','slice-resolution','slice-budget'])$(k).onchange=cacheHint;
 $('slice-scrub').oninput=()=>{stopPlayback();showFrame(Number($('slice-scrub').value));};
@@ -210,7 +225,7 @@ $('play-slices').onclick=()=>{
 };
 all('[data-mode]').forEach(b=>b.onclick=()=>{
   const next=b.dataset.mode;if(busy)return;
-  if(next!=='points'&&(!result||!result.indices.length)&&result?.positions.length){run(true,generated||options(),next);return;}setMode(next);
+  if(next!=='points'&&(!result||!result.indices.length)&&result?.positions.length){run(true,generated||options(),next,generatedBaseResolution??options().resolution);return;}setMode(next);
 });
 $('fit').onclick=()=>viewer?.fit();$('zoom-in').onclick=()=>viewer?.zoom(.8);$('zoom-out').onclick=()=>viewer?.zoom(1.25);
 $('spin').onclick=()=>spin(!$('autorotate').checked);$('autorotate').onchange=()=>spin($('autorotate').checked);
@@ -229,7 +244,7 @@ all('[data-export]').forEach(b=>b.onclick=async()=>{
     else if(type==='stl'){const mm=Number($('print-size').value);if(!Number.isFinite(mm)||mm<1||mm>2000)throw Error('Choose an STL size between 1 and 2000 mm.');download(name+'-'+mm+'mm.stl',toPrintSTL(result,mm));}
     else if(type==='ply')download(name+'.ply',toPLY({...result,colors}));
     else if(type==='points')download(name+'-points.ply',toPLY({...result,positions:result.pointPositions||result.positions,colors:colorize(result,cm,pal,true)},true));
-    else download(name+'.json',JSON.stringify({version:2,...generated,color:$('custom-color').value,colorMode:cm,palette:pal},null,2),'application/json');
+    else download(name+'.json',JSON.stringify({version:2,...generated,baseResolution:generatedBaseResolution,color:$('custom-color').value,colorMode:cm,palette:pal},null,2),'application/json');
     status.textContent='Download requested.';
   }catch(e){status.textContent='Export failed: '+e.message;}
 });
@@ -239,10 +254,10 @@ $('import-preset').onchange=async e=>{
     const o=JSON.parse(await file.text());
     if(![1,2].includes(o.version)||!presets.some(p=>p.id===o.id)||keys.filter(k=>k!=='polish').some(k=>typeof o[k]!=='number'||!Number.isFinite(o[k])))throw Error('Invalid fractal preset.');
     if(o.version===1){o.iso=getPreset(o.id).escape?.35:o.iso/(2*o.bounds/o.resolution);o.fieldMode='distance';o.adaptive=getPreset(o.id).escape;}
-    configure(o.id,o);if(/^#[0-9a-f]{6}$/i.test(o.color))changeColor(o.color,false);
+    configure(o.id,{...o,resolution:o.baseResolution??o.resolution});if(/^#[0-9a-f]{6}$/i.test(o.color))changeColor(o.color,false);
     if(['dimension','orbit','escape','solid'].includes(o.colorMode))$('color-mode').value=o.colorMode;
     if(['aurora','ember','spectrum','ice'].includes(o.palette))$('palette').value=o.palette;changeColorMode();
-    $('dirty').textContent='Preset loaded — regenerate to apply.';$('export-status').textContent='Preset loaded.';
+    $('dirty').textContent='Preset loaded — regenerate to apply.'+(o.baseResolution&&o.resolution!==o.baseResolution?' Use '+(o.resolution/o.baseResolution)+'× for the saved mesh resolution.':'');$('export-status').textContent='Preset loaded.';
   }catch(err){$('export-status').textContent='Could not load preset: '+err.message;}
   e.target.value='';
 };

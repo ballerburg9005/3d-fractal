@@ -4,7 +4,8 @@
 // loops are triangulated with a local centroid fan, avoiding a directional
 // diagonal and keeping shared boundary edges consistent. This is a
 // face-consistent polygonizer, not the full MC33 interior ambiguity solver.
-import {calculateNormals} from './mesher.js?v=7';
+import {MAX_MESH_GRID,densityCellSize} from './resolution.js?v=8';
+import {calculateNormals} from './mesher.js?v=8';
 const EDGES=[[0,1],[2,3],[4,5],[6,7],[0,2],[1,3],[4,6],[5,7],[0,4],[1,5],[2,6],[3,7]];
 // CCW from outside; each pair is [corners, edge numbers].
 const FACES=[
@@ -22,34 +23,36 @@ class Buffer {
 // Three planes of scalar samples are enough for arbitrary grid size. No
 // gigantic N^3 allocation. Sparse exterior skips are optional, and only
 // used when an estimated distance well beyond a block's enclosing radius.
-function* contour(field,o,{mesh=true,orbit=null,external=false}={},progress=()=>{}){
+function* contour(field,o,{mesh=true,orbit=null,external=false,startZ=0,endZ=o.resolution,partial=false}={},progress=()=>{}){
   const N=Math.round(o.resolution),n=N+1,extent=o.bounds,h=2*extent/N,nn=n*n;
-  if(N<8||N>512||!Number.isFinite(h)||h<=0)throw Error('Grid resolution must be 8–512, with positive bounds.');
+  if(N<8||N>MAX_MESH_GRID||!Number.isFinite(h)||h<=0)throw Error('Grid resolution must be 8–5120, with positive bounds.');
+  if(!Number.isInteger(startZ)||!Number.isInteger(endZ)||startZ<0||startZ>=endZ||endZ>N)throw Error('Invalid contour slab range');
   const iso=o.fieldMode==='escape'?0:(o.iso??0)*h;
   const signed=(x,y,z)=>{const v=field(x,y,z)-iso;return (Number.isFinite(v)?v:1e3)+h*1e-7;};
   const position=new Buffer(Float32Array),raw=new Buffer(Float32Array),indices=new Buffer(Uint32Array);
   // Surface crossings and centers have separate point-cloud indexing.
-  const rawMap=new Buffer(Uint32Array),countsN=Math.ceil(N/4)+1,counts=new Uint32Array(countsN**3);
+  const rawMap=new Buffer(Uint32Array),densitySize=densityCellSize(N),countsN=Math.ceil(N/densitySize)+1,countZ0=partial?Math.floor(startZ/densitySize):0,countZCount=partial?Math.floor((endZ-1)/densitySize)-countZ0+1:countsN,counts=new Uint32Array(countsN*countsN*countZCount);
+  const startSeam=partial&&startZ>0?new Buffer(Uint32Array,4096):null,endSeam=partial&&endZ<N?new Buffer(Uint32Array,4096):null;
   let actualSamples=0,boundaryInside=0,interior=0,active=0;
-  const block=8,blocks=Math.ceil(n/block);
+  const block=2*densitySize,blocks=Math.ceil(n/block),blockZ0=Math.floor(startZ/block),blockZ1=Math.floor(endZ/block);
   let skips=null;
   if(!external&&o.adaptive&&o.fieldMode!=='escape'){
-    skips=new Uint8Array(blocks**3);
+    skips=new Uint8Array(blocks*blocks*(blockZ1-blockZ0+1));
     // A skipped block needs a wide safety margin. The DE is heuristic, so
     // users can turn this optimization off for exhaustive sampling.
-    for(let bz=0;bz<blocks;bz++)for(let by=0;by<blocks;by++)for(let bx=0;bx<blocks;bx++){
+    for(let bz=blockZ0;bz<=blockZ1;bz++)for(let by=0;by<blocks;by++)for(let bx=0;bx<blocks;bx++){
       const x0=bx*block,x1=Math.min(N,x0+block-1),y0=by*block,y1=Math.min(N,y0+block-1),z0=bz*block,z1=Math.min(N,z0+block-1);
       const cx=(x0+x1)*.5*h-extent,cy=(y0+y1)*.5*h-extent,cz=(z0+z1)*.5*h-extent;
       const radius=Math.hypot(x1-x0,y1-y0,z1-z0)*h*.5;
       const v=signed(cx,cy,cz);actualSamples++;
-      if(v>3*radius+2*h)skips[bx+blocks*(by+blocks*bz)]=1;
+      if(v>3*radius+2*h)skips[bx+blocks*(by+blocks*(bz-blockZ0))]=1;
     }
   }
   function plane(z,a,provided){
     if(provided){
       if(provided.packed){for(let i=0;i<nn;i++)a[i]=provided.packed[4*i];}
       else a.set(provided.values);actualSamples+=nn;
-      for(let i=0;i<nn;i++)if(a[i]<0){interior++;const x=i%n,y=Math.floor(i/n);if(!x||!y||!z||x===N||y===N||z===N)boundaryInside++;}
+      if(startZ===0||z!==startZ)for(let i=0;i<nn;i++)if(a[i]<0){interior++;const x=i%n,y=Math.floor(i/n);if(!x||!y||!z||x===N||y===N||z===N)boundaryInside++;}
       return;
     }
     const pz=z*h-extent,bz=Math.floor(z/block);
@@ -57,15 +60,15 @@ function* contour(field,o,{mesh=true,orbit=null,external=false}={},progress=()=>
       const py=y*h-extent,by=Math.floor(y/block);
       for(let x=0;x<n;x++){
         const index=x+y*n;
-        if(skips?.[Math.floor(x/block)+blocks*(by+blocks*bz)]){a[index]=h*block;continue;}
+        if(skips?.[Math.floor(x/block)+blocks*(by+blocks*(bz-blockZ0))]){a[index]=h*block;continue;}
         const v=signed(x*h-extent,py,pz);a[index]=v;actualSamples++;
-        if(v<0){interior++;if(!x||!y||!z||x===N||y===N||z===N)boundaryInside++;}
+        if(v<0&&(startZ===0||z!==startZ)){interior++;if(!x||!y||!z||x===N||y===N||z===N)boundaryInside++;}
       }
     }
   }
   let a=new Float32Array(nn),b=new Float32Array(nn);
-  let planeA=external?yield 0:null,planeB=null;
-  plane(0,a,planeA);
+  let planeA=external?yield startZ:null,planeB=null;
+  plane(startZ,a,planeA);
   // Each slab needs just horizontal edge IDs on its lower/upper planes and
   // vertical edges connecting them. A plane's upper cache becomes the next
   // slab's lower cache.
@@ -97,6 +100,10 @@ function* contour(field,o,{mesh=true,orbit=null,external=false}={},progress=()=>
     }
     t=Math.max(.00001,Math.min(.99999,t));
     idx=position.length/3;position.push(px+t*dx,py+t*dy,pz+t*dz);
+    if(axis<2){
+      if(gz===startZ&&startSeam)startSeam.push(ci,idx,rawMap.length);
+      if(gz===endZ&&endSeam)endSeam.push(ci,idx,rawMap.length);
+    }
     raw.push(px+t*dx,py+t*dy,pz+t*dz);rawMap.push(idx);cache[ci]=idx;
     return idx;
   }
@@ -104,7 +111,7 @@ function* contour(field,o,{mesh=true,orbit=null,external=false}={},progress=()=>
     // Orient patch boundary: outward->inside face edge to inside->outward.
     if(v[c[i]]>=0)next[e[i]]=e[j];else next[e[j]]=e[i];
   }
-  for(z=0;z<N;z++){
+  for(z=startZ;z<endZ;z++){
     planeB=external?yield z+1:null;plane(z+1,b,planeB);high.fill(-1);vertical.fill(-1);
     for(y=0;y<N;y++)for(x=0;x<N;x++){
       const k=x+y*n;
@@ -112,7 +119,7 @@ function* contour(field,o,{mesh=true,orbit=null,external=false}={},progress=()=>
       if((v0<0)===(v1<0)&&(v0<0)===(v2<0)&&(v0<0)===(v3<0)&&(v0<0)===(v4<0)&&(v0<0)===(v5<0)&&(v0<0)===(v6<0)&&(v0<0)===(v7<0))continue;
       v[0]=v0;v[1]=v1;v[2]=v2;v[3]=v3;v[4]=v4;v[5]=v5;v[6]=v6;v[7]=v7;
       active++;
-      counts[Math.floor(x/4)+countsN*(Math.floor(y/4)+countsN*Math.floor(z/4))]++;
+      counts[Math.floor(x/densitySize)+countsN*(Math.floor(y/densitySize)+countsN*(Math.floor(z/densitySize)-countZ0))]++;
       crossings.fill(-1);next.fill(-1);
       for(let e=0;e<12;e++){const [i,j]=EDGES[e];if((v[i]<0)!==(v[j]<0))crossings[e]=crossing(e);}
       if(!mesh)continue;
@@ -145,12 +152,12 @@ function* contour(field,o,{mesh=true,orbit=null,external=false}={},progress=()=>
       }
     }
     [a,b]=[b,a];[low,high]=[high,low];planeA=planeB;
-    if(z%2===0||z===N-1)progress(external?'GPU sampling · CPU contouring':'CPU sampling & contouring',(z+1)/N);
+    if(z%2===0||z===endZ-1)progress(external?'GPU sampling · CPU contouring':'CPU sampling & contouring',(z+1-startZ)/(endZ-startZ));
   }
   const positions=position.done(),indicesArray=indices.done(),pointPositions=raw.done();
-  const result={positions,normals:mesh?calculateNormals(positions,indicesArray):new Float32Array(0),indices:indicesArray,pointPositions,pointMap:rawMap.done(),
+  const result={positions,normals:mesh&&!partial?calculateNormals(positions,indicesArray):new Float32Array(0),indices:indicesArray,pointPositions,pointMap:rawMap.done(),
     active,gridPoints:n**3,actualSamples,interior,boundaryInside,step:h};
-  return {result,counts,countsN,orbit};
+  return {result,counts,countsN,orbit,...(partial?{startZ,endZ,countZ0,startSeam:startSeam?.done()??new Uint32Array(0),endSeam:endSeam?.done()??new Uint32Array(0)}:{})};
 }
 
 // The same exact contour loop is used for both backends. Only the field
@@ -162,5 +169,12 @@ export async function contourGpu(field,o,settings,sampler,progress=()=>{}){
   const job=contour(field,o,{...settings,external:true},progress);
   let state=job.next();
   while(!state.done)state=job.next(await sampler.plane(state.value));
+  return state.value;
+}
+
+// Run a bounded chunk from already sampled GPU planes in a CPU worker.
+export function contourPlanes(field,o,settings,planes,progress=()=>{}){
+  const job=contour(field,o,{...settings,external:true},progress);let state=job.next();
+  while(!state.done)state=job.next(planes[state.value-settings.startZ]);
   return state.value;
 }

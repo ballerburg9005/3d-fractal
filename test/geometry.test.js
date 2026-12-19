@@ -261,3 +261,56 @@ test('print STL has requested longest side in millimeter coordinates, Z-up and o
   assert.ok(Math.abs(hi[0]+lo[0])<1e-4);assert.ok(Math.abs(hi[1]+lo[1])<1e-4);
   assert.deepEqual(m.positions,before);assert.equal(v.getUint32(80,true),m.indices.length/3);
 });
+
+import {boostedResolution,densityCellSize,MAX_MESH_GRID} from '../resolution.js';
+test('grid shortcuts multiply each linear axis, preserve exact targets and bound color density',()=>{
+  assert.deepEqual([2,4,10].map(m=>boostedResolution(128,m)),[256,512,1280]);
+  assert.equal(boostedResolution(512,10),MAX_MESH_GRID);
+  assert.throws(()=>boostedResolution(128,3));
+  for(const n of [128,512,528,1024,1280,2048,5120]){
+    assert.ok(Math.ceil(n/densityCellSize(n))+1<=129);
+    assert.ok(densityCellSize(n)>=4);
+  }
+});
+test('contourer accepts grids above the old 512 limit with bounded density storage',()=>{
+  const resolution=528,o={...defaultOptions('sphere'),resolution,bounds:1,iso:0,adaptive:true,refine:0};
+  const c=contourCubes((x,y,z)=>Math.hypot(x,y,z)-.025,o);
+  assert.equal(c.result.gridPoints,(resolution+1)**3);
+  assert.ok(c.result.indices.length>0);
+  const t=topology(c.result);assert.equal(t.boundary,0);assert.equal(t.inconsistent,0);assert.equal(t.nonmanifold,0);
+  assert.equal(c.counts.length,c.countsN**3);assert.ok(c.countsN<=129);
+  const attrs=makeAttributes(c.result,c.counts,c.countsN,o,null);assert.equal(attrs.length,c.result.positions.length);
+});
+
+import {mergeSlabs,planParallel} from '../parallel-geometry.js';
+import {contourPlanes,contourGpu as contourGpuSerial} from '../cubes.js';
+test('parallel slab welding matches single-grid topology, point identities, colors and counts',()=>{
+  for(const id of ['sphere','bulb','menger']){
+    const o={...defaultOptions(id),resolution:48,adaptive:false,refine:2};
+    const {field,orbit}=makeDistanceField(o);
+    for(const mesh of [true,false]){
+      const full=contourCubes(field,o,{mesh}),parts=[];
+      for(let startZ=0;startZ<48;startZ+=7)parts.push(contourCubes(field,o,{mesh,partial:true,startZ,endZ:Math.min(48,startZ+7)}));
+      const welded=mergeSlabs(parts,o,mesh);
+      for(const k of ['positions','indices','pointPositions','pointMap','normals'])assert.deepEqual(welded.result[k],full.result[k],id+' '+k);
+      for(const k of ['gridPoints','interior','boundaryInside','active'])assert.equal(welded.result[k],full.result[k],id+' '+k);
+      assert.deepEqual(welded.counts,full.counts);
+      if(mesh)assert.deepEqual(makeAttributes(welded.result,welded.counts,welded.countsN,o,orbit),makeAttributes(full.result,full.counts,full.countsN,o,orbit));
+    }
+  }
+});
+test('GPU sampled parallel slab seams match the same external serial contour',async()=>{
+  const o={...defaultOptions('sphere'),resolution:36,iso:0,refine:0},field=makeField(o),n=o.resolution+1,h=2*o.bounds/o.resolution;
+  function plane(z){const values=new Float32Array(n*n);for(let y=0;y<n;y++)for(let x=0;x<n;x++)values[x+y*n]=field(x*h-o.bounds,y*h-o.bounds,z*h-o.bounds)+h*1e-7;return {values};}
+  const full=await contourGpuSerial(field,o,{}, {plane});
+  const parts=[];for(let startZ=0;startZ<o.resolution;startZ+=5){const endZ=Math.min(o.resolution,startZ+5);parts.push(contourPlanes(field,o,{partial:true,startZ,endZ},Array.from({length:endZ-startZ+1},(_,i)=>plane(startZ+i))));}
+  const merged=mergeSlabs(parts,o);
+  assert.deepEqual(merged.result.positions,full.result.positions);assert.deepEqual(merged.result.indices,full.result.indices);assert.deepEqual(merged.result.pointMap,full.result.pointMap);assert.deepEqual(merged.counts,full.counts);
+});
+test('worker planner reserves two logical processors and respects large-grid memory limits',()=>{
+  assert.equal(planParallel(128,12,false,8).workers,10);
+  assert.equal(planParallel(128,12,true,8).workers,10);
+  assert.equal(planParallel(128,2).workers,1);
+  const large=planParallel(5120,24,true,8);assert.ok(large.workers>=1&&large.workers<22);
+  assert.equal(large.ranges[0].startZ,0);assert.equal(large.ranges.at(-1).endZ,5120);
+});

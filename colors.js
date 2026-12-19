@@ -1,3 +1,4 @@
+import {densityCellSize} from './resolution.js?v=8';
 // Finite-scale surface density, not an exact pointwise Hausdorff dimension.
 // Count mixed-sign fine cells in nested neighborhoods using a coarse
 // 3D summed-volume table. D = log(C_large/C_small)/log(7/3).
@@ -13,14 +14,14 @@ export function makeAttributes(result,counts,n,o,orbit,progress=()=>{},gpuOrbits
     const at=(x,y,z)=>integral[x+y*stride+z*nn];
     return at(d,e,f)-at(a,e,f)-at(d,b,f)-at(d,e,c)+at(a,b,f)+at(a,e,c)+at(d,b,c)-at(a,b,c);
   }
-  const pos=result.positions,attrs=new Uint8Array(pos.length),h=result.step;
+  const pos=result.positions,attrs=new Uint8Array(pos.length),h=result.step,densitySpacing=densityCellSize(o.resolution)*h;
   const local=new Float32Array(n**3);
   for(let z=0;z<n;z++)for(let y=0;y<n;y++)for(let x=0;x<n;x++){
     const a=Math.max(1,count(x,y,z,1)),b=Math.max(a,count(x,y,z,3));
     local[x+y*n+z*n*n]=clamp((Math.log(b/a)/Math.log(7/3)-1.5)/1.5,0,1);
   }
   function dimension(px,py,pz){
-    const x=clamp((px+o.bounds)/(4*h)-.5,0,n-1),y=clamp((py+o.bounds)/(4*h)-.5,0,n-1),z=clamp((pz+o.bounds)/(4*h)-.5,0,n-1);
+    const x=clamp((px+o.bounds)/densitySpacing-.5,0,n-1),y=clamp((py+o.bounds)/densitySpacing-.5,0,n-1),z=clamp((pz+o.bounds)/densitySpacing-.5,0,n-1);
     const i=Math.floor(x),j=Math.floor(y),k=Math.floor(z),u=x-i,v=y-j,w=z-k;
     let d=0;
     for(let a=0;a<2;a++)for(let b=0;b<2;b++)for(let c=0;c<2;c++){

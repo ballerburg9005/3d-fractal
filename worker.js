@@ -1,13 +1,13 @@
-import {makeDistanceField} from './distance.js?v=7';
-import {contourCubes,contourGpu} from './cubes.js?v=7';
-import {polishSurface,calculateNormals} from './mesher.js?v=7';
-import {makeAttributes} from './colors.js?v=7';
-import {createGpuSampler} from './gpu.js?v=7';
-import {createWebGLSampler,measureWebGLOrbits} from './webgl-compute.js?v=7';
+import {makeDistanceField} from './distance.js?v=8';
+import {contourParallel} from './parallel.js?v=8';
+import {polishSurface,calculateNormals} from './mesher.js?v=8';
+import {makeAttributes} from './colors.js?v=8';
+import {createGpuSampler} from './gpu.js?v=8';
+import {createWebGLSampler,measureWebGLOrbits} from './webgl-compute.js?v=8';
 let webgpuFailure=null,webglFailure=null;
 export async function generate(o,mesh,progress=()=>{},useGpu=true){
   const {field,orbit}=makeDistanceField(o);
-  let generated,sampler,backend='CPU',device='',fallback='',notes=[],gpuSeconds=0,readBytes=0,initSeconds=0,contourSeconds=0,colorGpuSeconds=0;
+  let generated,sampler,backend='CPU',device='',fallback='',notes=[],gpuSeconds=0,readBytes=0,initSeconds=0,contourSeconds=0,colorGpuSeconds=0,pipelineSeconds=0;
   const choices=!useGpu||o.backend==='cpu'?[]:o.backend==='gpu'?['WebGPU']:o.backend==='webgl'?['WebGL 2']:['WebGPU','WebGL 2'];
   for(const choice of choices){
     const explicit=o.backend==='gpu'||o.backend==='webgl';
@@ -20,9 +20,9 @@ export async function generate(o,mesh,progress=()=>{},useGpu=true){
       sampler=choice==='WebGPU'?await createGpuSampler(o):createWebGLSampler(o);
       initSeconds+=(performance.now()-t)/1000;device=sampler.label;
       phase='generation';const start=performance.now();
-      generated=await contourGpu(field,o,{mesh,orbit},sampler,progress);
+      generated=await contourParallel(field,o,{mesh,orbit},sampler,progress);
       backend=choice+' + CPU';gpuSeconds=sampler.seconds;
-      contourSeconds=Math.max(0,(performance.now()-start)/1000-gpuSeconds);
+      pipelineSeconds=(performance.now()-start)/1000;contourSeconds=Math.max(0,pipelineSeconds-gpuSeconds);
       generated.result.actualSamples+=sampler.extraSamples;
       readBytes=sampler.readBytes??0;
     }catch(e){
@@ -32,18 +32,18 @@ export async function generate(o,mesh,progress=()=>{},useGpu=true){
       notes.push(choice+': '+error);
       // Only cache persistent initialization failures; a lost device during
       // a large build should be retried on a later request.
-      if(phase==='initialization'){if(choice==='WebGPU')webgpuFailure=error;else webglFailure=error;}
+      if(phase==='initialization'&&!error.includes('slab limits')){if(choice==='WebGPU')webgpuFailure=error;else webglFailure=error;}
       progress(choice+' unavailable · trying next backend',0);
     }finally{sampler?.destroy();sampler=null;}
     if(generated)break;
   }
   if(!generated){
     const start=performance.now();
-    generated=contourCubes(field,o,{mesh,orbit},progress);contourSeconds=(performance.now()-start)/1000;
+    generated=await contourParallel(field,o,{mesh,orbit},null,progress);contourSeconds=(performance.now()-start)/1000;pipelineSeconds=contourSeconds;
     if(notes.length)fallback=notes.join(' · ');
   }
   const {result,counts,countsN}=generated;
-  result.backend=backend;result.adapter=device;result.gpuSeconds=gpuSeconds;result.fallback=fallback;result.backendNote=notes.join(' · ');result.readBytes=readBytes;
+  result.threads=generated.threads;result.requestedThreads=generated.requestedThreads;result.backend=backend;result.adapter=device;result.gpuSeconds=gpuSeconds;result.fallback=fallback;result.backendNote=notes.join(' · ');result.readBytes=readBytes;
   let polishSeconds=0;
   if(mesh&&o.polish>0&&result.indices.length){
     const t=performance.now();
@@ -61,7 +61,7 @@ export async function generate(o,mesh,progress=()=>{},useGpu=true){
   const t=performance.now();
   result.attributes=makeAttributes(result,counts,countsN,o,orbit,progress,gpuOrbits);
   const colorSeconds=(performance.now()-t)/1000;
-  result.timings={init:initSeconds,gpu:gpuSeconds,contour:contourSeconds,polish:polishSeconds,gpuColor:colorGpuSeconds,color:colorSeconds};
+  result.timings={init:initSeconds,gpu:gpuSeconds,contour:contourSeconds,pipeline:pipelineSeconds,polish:polishSeconds,gpuColor:colorGpuSeconds,color:colorSeconds};
   return result;
 }
 function arrays(r){return [...new Set(Object.values(r).filter(ArrayBuffer.isView).map(a=>a.buffer))];}

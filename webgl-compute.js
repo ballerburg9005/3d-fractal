@@ -1,7 +1,7 @@
 // WebGL 2 numerical fallback. A float framebuffer is an array of numerical
 // results, not a rendered fractal image. The worker executes the same field
 // and edge root equations as the WebGPU backend using fragment shaders.
-import {fieldKinds as kinds} from './fractals.js?v=7';
+import {fieldKinds as kinds} from './fractals.js?v=8';
 const vertex=`#version 300 es
 void main(){
   vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));
@@ -288,6 +288,7 @@ export function createWebGLSampler(o){
   const gpu=getBackend(o.backend==='webgl'),{gl,sampler,refiner}=gpu;
   const n=o.resolution+1,nn=n*n,refine=o.refine>0;
   const max=Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE),gl.getParameter(gl.MAX_VIEWPORT_DIMS)[1]);
+  if(n>Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE),gl.getParameter(gl.MAX_VIEWPORT_DIMS)[0])||2*n>max)throw Error('Grid exceeds WebGL 2 slab limits');
   const batch=Math.max(1,Math.min(n,24,Math.floor(max/n)-1,Math.floor(2**21/nn)));
   const haloHeight=Math.min(n,batch+1)*n;
   let scalar=null,scalarFbo=null,output=null,outputFbo=null;

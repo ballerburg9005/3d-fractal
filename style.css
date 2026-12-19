@@ -68,3 +68,10 @@
 @media(max-width:650px){.primary-grid.controls,.advanced-settings.controls{display:block}.top-actions{flex-wrap:wrap}.top-actions #precompute{flex:1}.top-actions .button{white-space:normal;min-width:100px}.top-actions #cancel{min-width:65px}}
 
 @media(min-width:651px) and (max-width:800px){.topbar{height:auto;min-height:55px;flex-wrap:wrap;padding:9px 15px;gap:8px}.top-label{display:none}.top-actions{order:3;flex-basis:100%;justify-content:flex-start}.top-actions .button{flex:1}}
+
+/* Multiplier shortcuts stay adjacent to the mesh action, even on small screens. */
+.mesh-boosts{display:flex;gap:4px;flex:0 0 auto;align-items:center}
+.top-actions .mesh-boosts .boost{min-width:37px;padding:8px 8px;color:var(--accent);background:#20332f;border-color:#47776c;flex:0 0 auto}
+.top-actions .mesh-boosts .boost:hover:not(:disabled){background:#304a42;border-color:var(--accent)}
+@media(max-width:1150px){.top-label{display:none}}
+@media(max-width:900px){.topbar{height:auto;min-height:55px;flex-wrap:wrap;padding:9px 15px;gap:8px}.top-actions{order:3;flex-basis:100%;width:100%;flex-wrap:wrap;gap:6px}.top-actions .button{padding:8px 10px}.top-actions .mesh-boosts .boost{min-width:37px;white-space:nowrap}}
